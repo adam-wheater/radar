@@ -447,8 +447,8 @@
       if (role) { sc.beginPath(); sc.arc(p.x, p.y, 13 * big, 0, 7); sc.fillStyle = role[0]; sc.fill(); }
       sc.save(); sc.translate(p.x, p.y); sc.rotate(a); sc.scale(big, big); sc.lineWidth = 1.6 / big; sc.strokeStyle = 'rgba(8,14,26,.9)'; var shape = plane ? o.x[12] & 2 ? COPTER : PLANE : BOAT; sc.stroke(shape); sc.fillStyle = role ? '#fff' : plane ? tint(o.x) : '#2dd4bf'; sc.fill(shape); sc.restore();
     });
-    function tell(o, on) {   // its name and height under it, unless another's are there already
-      sc.font = '600 12px Inter, system-ui, sans-serif'; var wide = Math.max(sc.measureText(o.name).width, sc.measureText(o.says).width) + 14, x = o.on.x, y = o.on.y + 24, b = [x - wide / 2, y, x + wide / 2, y + 34]; if (!on && taken.some(function (q) { return b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]; })) return; if (!on) taken.push(b);
+    function tell(o, on) {   // its name and height under it, or over it if another's are there already, or not at all
+      sc.font = '600 12px Inter, system-ui, sans-serif'; var wide = Math.max(sc.measureText(o.name).width, sc.measureText(o.says).width) + 14, x = o.on.x, y = o.on.y + 24, b = null; [y, y - 82].some(function (top) { var c = [x - wide / 2, top, x + wide / 2, top + 34]; if (!on && taken.some(function (q) { return c[0] < q[2] && c[2] > q[0] && c[1] < q[3] && c[3] > q[1]; })) return false; y = top; b = c; return true; }); if (!b) return; if (!on) taken.push(b);
       sc.fillStyle = on ? '#fff' : 'rgba(15,23,42,.82)'; sc.beginPath(); sc.roundRect(b[0], b[1], wide, 34, 8); sc.fill(); sc.fillStyle = on ? '#0f172a' : '#fff'; sc.fillText(o.name, x, y + 10); sc.font = '500 11px Inter, system-ui, sans-serif'; sc.fillStyle = on ? '#334155' : '#cbd5e1'; sc.fillText(o.says, x, y + 24); return b;
     }
     if (Date.now() - up.said > 400) { up.said = Date.now(); saySky(mid, at); }
