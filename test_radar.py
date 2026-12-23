@@ -210,6 +210,11 @@ ships = js[js.index("function askShips()"):js.index("function askFields()")]
 assert "boatNote(" in ships and "'none'" not in ships and "may be out of date" in ships, "the boat feed failing is said"
 assert "stale" in js[js.index("function lines()"):js.index("function note(")], "the boat warning is shown by lines()"
 assert "boatNote('')" in js[js.index("b.addEventListener('click', function () { show[k]"):][:400], "switching boats off clears it"
+# The pager keeps to a real page when a list shrinks (needs node, as tests/run does for its syntax check)
+import shutil, subprocess
+if shutil.which("node"):
+    r = subprocess.run(["node", "tests/pager.cjs"], capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
+assert "Math.ceil(rows.length / 5) - 1" in js, "Who's out clamps the stored page"
 # A map tile: only those there are, and each asked for once
 asked = []; radar._get = lambda url, **k: asked.append(url) or b"tile"
 assert radar.tile("osm", 5, 15, 10) == radar.tile("osm", 5, 15, 10) == b"tile" and asked == ["https://tile.openstreetmap.org/5/15/10.png"]

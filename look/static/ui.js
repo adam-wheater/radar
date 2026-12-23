@@ -51,6 +51,7 @@
   function pager(page, total, per, attr) {
     var pages = Math.ceil(total / per);
     if (pages < 2) return '';
+    page = Math.max(0, Math.min(page, pages - 1));   // a list that shrank under a late page shows its last one
     return '<div class="ui-foot"><span class="ui-num">' + (page * per + 1) + ' to ' + Math.min(total, (page + 1) * per) + ' of ' + total + '</span><span class="sp"></span>' +
       '<button class="btn btn-sm" type="button" ' + attr + '="' + (page - 1) + '"' + (page <= 0 ? ' disabled' : '') + '>Prev</button>' +
       '<button class="btn btn-sm" type="button" ' + attr + '="' + (page + 1) + '"' + (page >= pages - 1 ? ' disabled' : '') + '>Next</button></div>';

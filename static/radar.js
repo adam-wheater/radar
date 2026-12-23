@@ -369,7 +369,7 @@
     var host = $('out-in'), d = outs[outTab]; host.textContent = ''; document.querySelectorAll('#out-tabs button').forEach(function (b) { b.setAttribute('aria-selected', String(b.textContent === outTab)); });
     if (!d) { host.appendChild(h('p', 'ui-empty', 'Asking round')); return; }
     var part = function (title, rows, what, name) {   // [[row, who, where]], five at a time
-      if (!rows.length) return; var id = outTab + title, page = outPage[id] || 0, l = h('div', 'ui-list'), foot = h('div');
+      if (!rows.length) return; var id = outTab + title, page = Math.max(0, Math.min(outPage[id] || 0, Math.ceil(rows.length / 5) - 1)), l = h('div', 'ui-list'), foot = h('div');
       host.appendChild(h('h3', 'mt-3', title + ', ' + rows.length));
       rows.slice(page * 5, page * 5 + 5).forEach(function (r) { var x = r[0], b = button('', function () { $('out').close(); go(what, x); }, 'ui-row two'); add(b, add(h('span', 'what', name(x)), h('small', '', [r[1], r[2]].filter(Boolean).join('. '))), h('span', 'end ui-num', what === 'plane' ? (x[6] == null ? '' : num(Math.max(0, x[6])) + ' ft') : x[5] > 0.5 ? x[5].toFixed(1) + ' knots' : 'Still')); l.appendChild(b); });
       host.appendChild(l); foot.innerHTML = ui.pager(page, rows.length, 5, 'data-o'); foot.querySelectorAll('[data-o]').forEach(function (b) { b.addEventListener('click', function () { outPage[id] = Number(b.dataset.o); drawOut(); }); }); host.appendChild(foot); };
