@@ -144,6 +144,11 @@ def ship(mmsi: str = Path(pattern=r"^\d{9}$"), days: int = Query(1, ge=1, le=30)
     return answer(lambda: radar.ship(mmsi, days))
 
 
+@app.get("/radar/north")
+def north(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
+    return answer(lambda: {"east": radar.north(lat, lon)})
+
+
 @app.get("/radar/sea")
 def sea(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
     return answer(lambda: radar.sea(lat, lon))

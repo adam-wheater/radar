@@ -1133,6 +1133,37 @@ WATCH = DATA + "watch.json"
 _watch_lock = threading.Lock()
 
 
+_pull = []
+
+
+def north(lat, lon, year=None):
+    """How many degrees east of true north a compass points here (13 in Sydney, -12 in New York). From the World Magnetic
+    Model, wmm.cof, which NOAA and the British Geological Survey make every five years: this one is good to the end of 2029."""
+    if not _pull:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "wmm.cof")) as f:
+            _pull.extend([float(x) for x in line.split()] for line in f.read().splitlines()[1:] if len(line.split()) == 6)
+    t = (year or 1970 + time.time() / 31556952) - 2025
+    down, east = math.radians(90 - max(-89.9, min(89.9, lat))), math.radians(lon)
+    c, s = math.cos(down), math.sin(down)
+    p, d = {(0, 0): 1.0}, {(0, 0): 0.0}   # Schmidt's functions, and how fast each changes
+    x = y = 0
+    for n in range(1, 13):
+        for m in range(n + 1):
+            if m == n:
+                k = 1 if n == 1 else math.sqrt(1 - 1 / (2 * n))
+                p[n, n], d[n, n] = k * s * p[n - 1, n - 1], k * (s * d[n - 1, n - 1] + c * p[n - 1, n - 1])
+            else:
+                k, far, was = math.sqrt(n * n - m * m), p.get((n - 2, m), 0), d.get((n - 2, m), 0)
+                j = math.sqrt((n - 1) ** 2 - m * m) if far or was else 0
+                p[n, m] = ((2 * n - 1) * c * p[n - 1, m] - j * far) / k
+                d[n, m] = ((2 * n - 1) * (c * d[n - 1, m] - s * p[n - 1, m]) - j * was) / k
+    for n, m, g, h, dg, dh in _pull:
+        g, h, m = g + t * dg, h + t * dh, int(m)
+        x += (g * math.cos(m * east) + h * math.sin(m * east)) * d[int(n), m]
+        y += m * (g * math.sin(m * east) - h * math.cos(m * east)) * p[int(n), m] / s
+    return round(math.degrees(math.atan2(y, x)), 1)
+
+
 def watches():
     try:
         with open(WATCH) as f:

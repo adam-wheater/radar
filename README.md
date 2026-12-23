@@ -8,6 +8,7 @@ Live planes and boats on one map, on your own server, in your browser. No accoun
 - **Boats**: speed, where she is bound, her voyage over a day, a week or a month, the sea and wind where she is, and a photo.
 - **Who's out**: police, air ambulance, coastguard and military aircraft, near you or the world over, and the world's warships.
 - **Airports**: weather, runways, radio frequencies, who is coming in and who is climbing out.
+- **Look up**: hold your phone to the sky and see which plane is which, with the camera behind it if you like, and boats along the horizon.
 - **Filters** that combine, rain over the map, satellite pictures, and the tower's radio where an airport streams it.
 - Made for a phone first: the map is the whole screen and everything lies over it.
 
@@ -71,6 +72,8 @@ Your proxy sends `/`, `/radar` and `/static` to `127.0.0.1:18200`. It can add tw
 - `x-radar-admin: 1` marks the one person who can ask to be told when a plane lands or a boat sets off. Radar has no way to reach a phone, so your side asks `GET /radar/_due` once a minute and passes on what it says. Let nobody outside ask for `/radar/_...`.
 - `x-radar-home: lat,lon` says where the map opens for this person.
 
+Look up needs https, since phones only give their position and motion to such a page. If your proxy sends a `Permissions-Policy` header, it has to allow `geolocation=(self)` and, for the camera, `camera=(self)`. The picture from the camera never leaves the phone.
+
 ## How it works
 
 ```
@@ -109,6 +112,7 @@ None of these needs a key. Each has rules, and Radar keeps to them. Please leave
 | Boats | [Open Waters AIS](https://openwaters.io/ais/) | 20 area questions a minute, personal use |
 | Photos | [Wikimedia Commons](https://commons.wikimedia.org/), [planespotters.net](https://www.planespotters.net/) | Credited. Wikimedia's are kept, planespotters' for no more than a day |
 | Weather and sea | [Aviation Weather Center](https://aviationweather.gov/), [Open-Meteo](https://open-meteo.com/), [RainViewer](https://www.rainviewer.com/) | Kept from 5 minutes to an hour |
+| Which way north is | [World Magnetic Model 2025](https://www.ncei.noaa.gov/products/world-magnetic-model), in `wmm.cof` | Good to the end of 2029 |
 | Lists | [OurAirports](https://ourairports.com/data/), [UN/LOCODE](https://unece.org/trade/uncefact/unlocode), [GeoNames](https://www.geonames.org/), [OpenSky](https://opensky-network.org/), [tar1090-db](https://github.com/wiedehopf/tar1090-db), [plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db), [Wikidata](https://www.wikidata.org/) | Once a month |
 | Map | [OpenStreetMap](https://www.openstreetmap.org/copyright), Esri World Imagery | Kept by your browser for 30 days |
 

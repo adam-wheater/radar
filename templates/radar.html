@@ -16,6 +16,7 @@
   <span class="status status-secondary" id="status"><span class="status-dot" id="dot"></span><span id="state">Loading</span></span>
 {% endcall %}
 
+<a class="visually-hidden-focusable" href="#q">Skip to the search</a>
 <main class="rd-main">
   <h1 class="visually-hidden">Planes and boats, live</h1>
   <section class="rd-live" id="live" aria-label="Airport stream" hidden>
@@ -31,6 +32,7 @@
         <button class="ui-chip" type="button" id="t-planes" aria-pressed="true">Planes <b class="ui-num" id="n-planes"></b></button>
         <button class="ui-chip" type="button" id="t-ships" aria-pressed="true">Boats <b class="ui-num" id="n-ships"></b></button>
         <button class="ui-chip" type="button" id="b-out">Who's out</button>
+        <button class="ui-chip" type="button" id="b-sky">Look up</button>
         <button class="ui-chip" type="button" id="b-atc">ATC</button>
         <button class="ui-chip" type="button" id="t-rain" aria-pressed="false">Rain</button>
         <button class="ui-chip" type="button" id="b-filter">Filter</button>
@@ -61,6 +63,14 @@
   </div>
 </main>
 
+<section class="rd-sky" id="sky" aria-label="The sky round you" hidden>
+  <video id="sky-cam" playsinline muted hidden></video>
+  <canvas id="sky-pen" tabindex="0" role="application" aria-label="The sky round you. The arrow keys turn it."></canvas>
+  <div class="rd-sky-top"><button class="btn" type="button" id="sky-eye" aria-pressed="false" hidden>Camera</button><button class="btn" type="button" id="sky-shut">Close</button></div>
+  <div class="rd-sky-foot"><p class="rd-note" id="sky-say" role="status"></p><button class="btn btn-primary" type="button" id="sky-pick" hidden></button></div>
+</section>
+
+{% call sheet("which", "Which one?") %}<div id="which-in"></div>{% endcall %}
 {% call sheet("out", "Who's out") %}<div class="ui-seg" id="out-tabs" role="tablist" aria-label="Where"></div><div id="out-in"></div>{% endcall %}
 {% call sheet("atc", "Hear the tower") %}<div id="atc-in"><p class="ui-empty">Loading</p></div>{% endcall %}
 {% call sheet("more", "Radar") %}{% endcall %}

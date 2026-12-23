@@ -25,7 +25,7 @@ assert radar.row({"hex": "a", "lat": 1, "lon": 2, "squawk": "7700", "category": 
 # a route it cannot be on
 usa = {"from": {"at": [35.214, -80.94]}, "to": {"at": [33.63, -84.43]}}
 doha = {"from": {"at": [51.47, -0.46]}, "to": {"at": [25.27, 51.6]}}
-assert not radar.on_way(usa, (52, -2.7)) and radar.on_way(doha, (48.2, 16.3)) and not radar.on_way(doha, (57, -30))
+assert not radar.on_way(usa, (52, -1.5)) and radar.on_way(doha, (48.2, 16.3)) and not radar.on_way(doha, (57, -30))
 assert abs(radar.nm((51.47, -0.46), (40.64, -73.78)) - 2990) < 25, "Heathrow to JFK"
 
 # one answer serves everybody there for a few seconds; a feed that fails is left alone and the other is asked
@@ -33,9 +33,9 @@ asked = []
 def fake(url, timeout=8, most=0):
     asked.append((url.split("/")[2], time.time()))
     if "adsb.fi" in url and fake.down: raise OSError("down")
-    return json.dumps({"ac": [{"hex": "abc123", "lat": 52, "lon": -2.7, "alt_baro": 1000}, {"hex": "nopos"}]}).encode()
+    return json.dumps({"ac": [{"hex": "abc123", "lat": 52, "lon": -1.5, "alt_baro": 1000}, {"hex": "nopos"}]}).encode()
 fake.down = False; radar._get = fake
-a = radar.planes(52.12, -2.71, 80); b = radar.planes(52.08, -2.69, 90)
+a = radar.planes(52.12, -1.51, 80); b = radar.planes(52.08, -1.49, 90)
 assert len(asked) == 1 and a is b and a["from"] == "adsb.fi" and a["reach"] == 100 and len(a["planes"]) == 1, asked
 fake.down = True
 assert radar.planes(55, -3, 9999)["from"] == "adsb.lol" and radar.planes(56, -3, 20)["from"] == "adsb.lol"
@@ -48,7 +48,7 @@ radar._rest.clear(); radar._near.clear(); asked.clear(); tries = []
 def quick(url, timeout=8, most=0):
     asked.append((url.split("/")[2], time.time())); tries.append(1)
     if len(tries) == 1: raise urllib.error.HTTPError(url, 429, "slow down", {}, None)
-    return json.dumps({"ac": [{"hex": "abc123", "lat": 52, "lon": -2.7}]}).encode()
+    return json.dumps({"ac": [{"hex": "abc123", "lat": 52, "lon": -1.5}]}).encode()
 radar._get = quick; k = radar.planes(52, -2, 20); assert [n for n, _ in asked] == ["opendata.adsb.fi"] * 2 and asked[1][1] - asked[0][1] > 2, asked
 def dead(*a, **b): raise OSError("down")
 radar._get = dead; k["at"] -= 30; assert radar.planes(52, -2, 20) is k, "thirty seconds old is better than nothing"
@@ -132,12 +132,12 @@ assert len(radar.check_watches(now + 3 * 86400)) == 10 and radar.watches() == []
 
 # who is who: the list first, then how British services call themselves, and only from a British address
 d = sqlite3.connect(radar.BOOK); d.executescript("""CREATE TABLE role (hex TEXT, role TEXT, who TEXT); CREATE TABLE copters (type TEXT); INSERT INTO role VALUES ('40499a','police','National Police Air Service'),('ae0001','military','USAF'); INSERT INTO copters VALUES ('EC35');
-CREATE TABLE towns (name TEXT, country TEXT, lat REAL, lon REAL, people INTEGER); INSERT INTO towns VALUES ('Ledbury','United Kingdom',52.036,-2.426,8862),('Hereford','United Kingdom',52.057,-2.715,60415)"""); d.commit(); d.close(); radar._lists["mtime"] = None
+CREATE TABLE towns (name TEXT, country TEXT, lat REAL, lon REAL, people INTEGER); INSERT INTO towns VALUES ('Thirsk','United Kingdom',54.233,-1.341,9953),('York','United Kingdom',53.958,-1.080,153717)"""); d.commit(); d.close(); radar._lists["mtime"] = None
 assert [radar.job(*x)[0] for x in (("40499a", ""), ("407777", "UKP12"), ("407777", "HLE06"), ("407777", "SRG851E"), ("a00001", "HLE06"), ("407777", "BAW12"), ("43c000", "", True))] == ["police", "police", "ambulance", "rescue", "", "", "military"]
 assert radar.everywhere("police", (-33.9, 151.2)) == [], "Britain's police, asked for from Sydney"
 h = radar.row({"hex": "40499a", "lat": 1, "lon": 2, "t": "EC35", "alt_baro": 900}); assert h[12] == 2 and h[14] == "police", "a helicopter by its type though it does not say so"
 assert [radar.duty(*x) for x in ((35, "HMS ARCHER"), (31, "HMS JUSTICE"), (0, "BRITISH WARSHIP"), (51, "VOS VICTORY"), (51, "RNLI LIFEBOAT 17-28"), (55, "HIRTA"), (70, "WILSON"))] == ["military", "", "military", "", "rescue", "police", ""]
-assert radar.where((52.04, -2.43)) == "Over Ledbury" and radar.where((52.12, -2.43)) == "6 miles north of Ledbury" and radar.where((40, -40)) == ""
+assert radar.where((54.235, -1.343)) == "Over Thirsk" and radar.where((54.317, -1.343)) == "6 miles north of Thirsk" and radar.where((40, -40)) == ""
 assert radar.does(["", "", "", "B52", 0, 0, 0, 0, 0, 0, "", 5, 1]) == "Bomber" and radar.does(["", "", "", "ZZZZ", 0, 0, 0, 0, 0, 0, "", 0, 2]) == "Helicopter"
 
 # the airport directory: live, in the United States, named in its own title, and playable elsewhere
@@ -237,6 +237,11 @@ radar.airports = looked
 # The home place: a bad header or setting is not passed to the page
 class Ask:
     def __init__(self, home=None): self.headers = {} if home is None else {"x-radar-home": home}
+# which way a compass points, for Look up: the model's own answers at the end of 2026
+for name, at, want in (("Sydney", (-33.87, 151.2), 12.8), ("Greenwich", (51.48, 0.0), 1.2), ("New York", (40.7, -74), -12.5), ("Cape Town", (-33.9, 18.4), -26.8), ("Tokyo", (35.7, 139.7), -7.9)):
+    assert abs(radar.north(*at, 2026.98) - want) < 0.5, (name, radar.north(*at, 2026.98))
+assert all(isinstance(radar.north(*at), float) for at in ((90, 0), (-90, 180), (0, -180)))
+
 def opens(home=None):
     r = door.page(Ask(home)); assert r.status_code == 200, home
     return r.body.decode().split('data-home="')[1].split('"')[0]

@@ -99,6 +99,24 @@ module.exports = [
     proof: [{ text: "Drones" }, { text: "Transports" }, { text: "Near Kaiserslautern, Germany" }],
   },
   {
+    name: "When several boats have the name, you say which one",
+    where: "Radar, the search box, the start of a name two boats share",
+    steps: [...start, { fill: "#q", value: "SEVERN" }, { click: "#q" }, { press: "Enter" }, { waitFor: "#which-in .ui-row" }, { click: '#which-in .ui-row:has-text("SEVERN TRADER")' }, { waitFor: '.rd-head h2:has-text("SEVERN TRADER")' }],
+    proof: [{ hidden: "#which" }, { count: '.rd-head h2:has-text("SEVERN TRADER")', is: 1 }],
+  },
+  {
+    name: "Look up shows which plane is where in the sky, and opens it",
+    where: "Radar, Look up",
+    steps: [...start, { click: "#b-sky" }, { waitFor: "#sky-pick" }, { wait: 1500 }, { click: "#sky-pick" }, { waitFor: ".rd-head h2" }],
+    proof: [{ hidden: "#sky" }, { visible: ".rd-head h2" }, { text: "Follow" }],
+  },
+  {
+    name: "Look up says which way to turn when nothing is in front of you",
+    where: "Radar, Look up, turned away with the arrow keys",
+    steps: [...start, { click: "#b-sky" }, { waitFor: "#sky-pick" }, ...Array(14).fill({ press: "ArrowUp" }), { wait: 700 }],
+    proof: [{ visible: "#sky-pen" }, { count: '#sky-say:has-text("lower down")', is: 1 }, { hidden: "#sky-pick" }],
+  },
+  {
     name: "Rain can be laid over the map",
     where: "Radar, Rain",
     steps: [...start, { click: "#t-rain" }, { wait: 800 }],

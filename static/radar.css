@@ -42,6 +42,11 @@
   .rd-live { grid-column: 2; grid-row: 1; border-bottom: 0; border-left: 1px solid var(--tblr-border-color); }
   .rd-stage { grid-column: 1; grid-row: 1; } .rd-main > .container-xl { grid-column: 1 / -1; }
 }
+/* Look up: the sky fills the screen, over everything, with the camera behind it if asked for. */
+.rd-sky { position: fixed; inset: 0; z-index: 2000; background: linear-gradient(#0b1220, #16263f); overflow: hidden; } .rd-sky[hidden] { display: none; }
+.rd-sky video, .rd-sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; } .rd-sky video { object-fit: cover; } .rd-sky canvas { touch-action: none; cursor: grab; } .rd-sky canvas:focus-visible { outline: 2px solid var(--ui); outline-offset: -4px; }
+.rd-sky-top { position: absolute; top: calc(env(safe-area-inset-top) + 0.625rem); left: calc(env(safe-area-inset-left) + 0.625rem); right: calc(env(safe-area-inset-right) + 0.625rem); display: flex; justify-content: space-between; pointer-events: none; } #sky-shut { margin-left: auto; } .rd-sky .btn { min-height: 2.75rem; pointer-events: auto; }
+.rd-sky-foot { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 1rem); left: 1rem; right: 1rem; display: grid; justify-items: center; gap: 0.625rem; text-align: center; pointer-events: none; } .rd-sky-foot .rd-note { font-size: 0.9375rem; } #sky-pick { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #sky-pick[hidden] { display: none; }
 .rd-back, .rd-round, .rd-grip, .rd-brief, #b-more { display: none; }
 /* A phone, either way up: the map is the whole screen and everything else floats on it. */
 @media (max-width: 40rem), (max-height: 30rem) {

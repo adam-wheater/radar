@@ -85,8 +85,8 @@
   $('b-filter').addEventListener('click', function () { $('filter').showModal(); }); marks();
 
   // ---------- where things are now ----------
-  function dead(p) {   // a plane carried on from its last fix, for up to a minute
-    var s = Math.min(60, (Date.now() - at) / 1000 + p[13]); if (!p[7] || p[8] == null || p[12] & 8) return [p[4], p[5]];
+  function dead(p, since) {   // a plane carried on from its last fix, for up to a minute. `since`: when that was, if not the map's own last answer
+    var s = Math.min(60, (Date.now() - (since || at)) / 1000 + p[13]); if (!p[7] || p[8] == null || p[12] & 8) return [p[4], p[5]];
     var d = p[7] * s / 3600 / 60, a = p[8] * Math.PI / 180; return [p[4] + d * Math.cos(a), p[5] + d * Math.sin(a) / Math.cos(p[4] * Math.PI / 180)];
   }
   function miles(a, b) { return map.distance(a, b) / 1609.344; }
@@ -363,16 +363,21 @@
   map.on('dragstart', function () { if (follow) { follow = false; if (chosen) whole(); } });
   function go(what, x) { var pool = what === 'plane' ? planes : what === 'ship' ? ships : fields, now = pool.filter(function (y) { return y[0] === x[0]; })[0] || x; if (now === x) pool.push(x); var i = what === 'plane' ? 4 : 3; moved = ''; map.setView([now[i], now[i + 1]], Math.max(map.getZoom(), what === 'field' ? 11 : 9)); pick(what, now); if ($('more').open) $('more').close(); }
 
+  // ---------- lists of planes and boats: [[row, who, where]], five at a time ----------
+  function line2(r, what, name, fn) { var x = r[0]; return add(button('', fn, 'ui-row two'), add(h('span', 'what', name), h('small', '', [r[1], r[2]].filter(Boolean).join('. '))), h('span', 'end ui-num', what === 'plane' ? (x[6] == null ? '' : num(Math.max(0, x[6])) + ' ft') : x[5] > 0.5 ? x[5].toFixed(1) + ' knots' : 'Still')); }
+  function pages(host, rows, page, turnTo, row) {
+    page = Math.max(0, Math.min(page || 0, Math.ceil(rows.length / 5) - 1)); var l = h('div', 'ui-list'), foot = h('div'); rows.slice(page * 5, page * 5 + 5).forEach(function (r) { l.appendChild(row(r)); });
+    host.appendChild(l); foot.innerHTML = ui.pager(page, rows.length, 5, 'data-o'); foot.querySelectorAll('[data-o]').forEach(function (b) { b.addEventListener('click', function () { turnTo(Number(b.dataset.o)); }); }); host.appendChild(foot);
+  }
+
   // ---------- who is out ----------
   var outTab = 'Here', outs = {}, outPage = {};
   function drawOut() {
     var host = $('out-in'), d = outs[outTab]; host.textContent = ''; document.querySelectorAll('#out-tabs button').forEach(function (b) { b.setAttribute('aria-selected', String(b.textContent === outTab)); });
     if (!d) { host.appendChild(h('p', 'ui-empty', 'Asking round')); return; }
-    var part = function (title, rows, what, name) {   // [[row, who, where]], five at a time
-      if (!rows.length) return; var id = outTab + title, page = Math.max(0, Math.min(outPage[id] || 0, Math.ceil(rows.length / 5) - 1)), l = h('div', 'ui-list'), foot = h('div');
-      host.appendChild(h('h3', 'mt-3', title + ', ' + rows.length));
-      rows.slice(page * 5, page * 5 + 5).forEach(function (r) { var x = r[0], b = button('', function () { $('out').close(); go(what, x); }, 'ui-row two'); add(b, add(h('span', 'what', name(x)), h('small', '', [r[1], r[2]].filter(Boolean).join('. '))), h('span', 'end ui-num', what === 'plane' ? (x[6] == null ? '' : num(Math.max(0, x[6])) + ' ft') : x[5] > 0.5 ? x[5].toFixed(1) + ' knots' : 'Still')); l.appendChild(b); });
-      host.appendChild(l); foot.innerHTML = ui.pager(page, rows.length, 5, 'data-o'); foot.querySelectorAll('[data-o]').forEach(function (b) { b.addEventListener('click', function () { outPage[id] = Number(b.dataset.o); drawOut(); }); }); host.appendChild(foot); };
+    var part = function (title, rows, what, name) {
+      if (!rows.length) return; var id = outTab + title; host.appendChild(h('h3', 'mt-3', title + ', ' + rows.length));
+      pages(host, rows, outPage[id], function (n) { outPage[id] = n; drawOut(); }, function (r) { return line2(r, what, name(r[0]), function () { $('out').close(); go(what, r[0]); }); }); };
     var plane = function (p) { return [p[1] || p[2] || p[0].toUpperCase(), p[3]].filter(Boolean).join(', '); }, boatName = function (s) { return s[1] || 'Boat ' + s[0]; }, ago = function (s) { return silent(s) ? 'Last heard ' + since(s) : ''; };
     var all = function (label, k, name) { host.appendChild(button(label, function () { $('out').close(); set(k, [name], true); }, 'btn mt-3 me-2')); };
     if (outTab !== 'Military worldwide') {
@@ -392,6 +397,102 @@
   ['Here', 'Britain', 'Military worldwide'].forEach(function (t) { var b = button(t, function () { outTab = t; askOut(); }, ''); b.setAttribute('role', 'tab'); $('out-tabs').appendChild(b); });
   $('b-out').addEventListener('click', function () { delete outs.Here; $('out').showModal(); askOut(); });
 
+  // ---------- look up: the planes and boats round you, where they are in the sky ----------
+  // The phone's sensors say which way its back points; with none, as on a computer, the sky is dragged round instead.
+  // Every direction here is a vector of [east, north, up].
+  var RAD = Math.PI / 180, WIDE = 62, sky = $('sky'), skyPen = $('sky-pen'), sc = skyPen.getContext('2d'), up = null;   // WIDE: what a phone's camera takes in along its long side, in degrees
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function aim(az, el) { return [Math.sin(az * RAD) * Math.cos(el * RAD), Math.cos(az * RAD) * Math.cos(el * RAD), Math.sin(el * RAD)]; }
+  function turn(d) { return ((d + 540) % 360 + 360) % 360 - 180; }   // the short way round, -180 to 180
+  function spin(v, d) { var c = Math.cos(d * RAD), s = Math.sin(d * RAD); return [v[0] * c + v[1] * s, v[1] * c - v[0] * s, v[2]]; }   // clockwise from above
+  // How the phone is held, from its three angles: which way its back points, and which way is right and up on its screen.
+  function held3(a, b, g, screenTurn) {
+    var ca = Math.cos(a * RAD), sa = Math.sin(a * RAD), cb = Math.cos(b * RAD), sb = Math.sin(b * RAD), cg = Math.cos(g * RAD), sg = Math.sin(g * RAD), c = Math.cos(screenTurn * RAD), s = Math.sin(screenTurn * RAD);
+    var x = [ca * cg - sa * sb * sg, sa * cg + ca * sb * sg, -cb * sg], y = [-cb * sa, ca * cb, sb], z = [cg * sa * sb + ca * sg, sa * sg - ca * cg * sb, cb * cg], mix = function (p, i, q, j) { return [0, 1, 2].map(function (k) { return p[k] * i + q[k] * j; }); };
+    return { ahead: z.map(function (v) { return -v; }), right: mix(x, c, y, -s), top: mix(y, c, x, s), edge: y, face: z[2] };
+  }
+  function felt(e) {
+    if (!up || e.beta == null || e.alpha == null) return; var h3 = held3(e.alpha, e.beta, e.gamma, window.orientation != null ? window.orientation : screen.orientation ? screen.orientation.angle : 0), flat = Math.hypot(h3.edge[0], h3.edge[1]);
+    // An iPhone's angles start from nowhere in particular, and its compass speaks for the top edge: so the two are lined up while that edge lies well enough to have a direction, and what was found is kept while the phone is held up.
+    if (e.webkitCompassHeading != null) { up.poor = e.webkitCompassAccuracy < 0 || e.webkitCompassAccuracy > 30; if (flat > 0.35 && (h3.face > 0.25 || up.off == null)) { var gap = e.webkitCompassHeading - Math.atan2(h3.edge[0], h3.edge[1]) / RAD; up.off = up.off == null ? gap : up.off + turn(gap - up.off) * 0.15; } }
+    else if (e.absolute || e.type === 'deviceorientationabsolute') up.off = 0; else return;
+    if (!up.held) $('sky-eye').hidden = !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);   // the camera is no use unless the sky moves with it
+    var by = up.off + up.east + up.nudge; up.held = { ahead: spin(h3.ahead, by), right: spin(h3.right, by), top: spin(h3.top, by) };
+  }
+  function pose() { if (up.held) return up.held; var a = up.az, e = up.el; return { ahead: aim(a, e), right: [Math.cos(a * RAD), -Math.sin(a * RAD), 0], top: [-Math.sin(a * RAD) * Math.sin(e * RAD), -Math.cos(a * RAD) * Math.sin(e * RAD), Math.cos(e * RAD)] }; }
+  function towards(ll, metres) {   // where to look for a thing from here: the way, how high, and how far in miles. The ground curves away under it.
+    var a = up.at[0] * RAD, b = ll[0] * RAD, w = (ll[1] - up.at[1]) * RAD, d = map.distance(up.at, ll);
+    return { az: Math.atan2(Math.sin(w) * Math.cos(b), Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(w)) / RAD, el: Math.atan2(metres - d * d / 14868000, Math.max(1, d)) / RAD, far: d / 1609.344 };
+  }
+  function overhead() {   // [{what, x, az, el, far, name, says, then}], the nearest first
+    var out = []; if (show.planes) up.planes.forEach(function (p) { if (p[12] & 8 || !(p[6] > 0)) return; var t = towards(dead(p, up.when), p[6] * 0.3048); if (t.el < 0.7 || t.far > 90) return; var q = p.slice(); q[13] += 15; t.then = towards(dead(q, up.when), p[6] * 0.3048); t.what = 'plane'; t.x = p; t.name = p[1] || p[2] || 'Unknown plane'; t.says = num(p[6]) + ' ft, ' + reach(t.far); out.push(t); });
+    if (show.ships) up.ships.filter(function (s) { return s[5] > 0.5 || ROLE[s[11]] && !silent(s); }).map(function (s) { var t = towards([s[3], s[4]], 0); t.el = Math.max(t.el, -1.5); t.what = 'ship'; t.x = s; t.name = s[1] || 'Boat ' + s[0]; t.says = [s[2], reach(t.far)].filter(Boolean).join(', '); return t; }).filter(function (t) { return t.far < 15; }).sort(function (a, b) { return a.far - b.far; }).slice(0, 15).forEach(function (t) { out.push(t); });
+    return out.sort(function (a, b) { return a.far - b.far; });
+  }
+  function reach(m) { return (m < 9.5 ? m.toFixed(1) : num(Math.round(m))) + ' miles'; }
+  function paintSky() {
+    if (!up) return; requestAnimationFrame(paintSky); if (document.hidden) return;
+    var r = Math.min(2, window.devicePixelRatio || 1), w = sky.clientWidth, t = sky.clientHeight; if (skyPen.width !== Math.round(w * r) || skyPen.height !== Math.round(t * r)) { skyPen.width = Math.round(w * r); skyPen.height = Math.round(t * r); }
+    sc.setTransform(r, 0, 0, r, 0, 0); sc.clearRect(0, 0, w, t); var k = up.scale = Math.max(w, t) / 2 / Math.tan(WIDE / 2 * RAD), at = pose();
+    var spot = function (az, el) { var v = aim(az, el), z = dot(v, at.ahead); return z < 0.1 ? null : { x: w / 2 + dot(v, at.right) / z * k, y: t / 2 - dot(v, at.top) / z * k, off: Math.acos(Math.min(1, z)) / RAD }; };
+    if ($('sky-cam').hidden) { var gx = at.right[2] / k, gy = -at.top[2] / k, slope = Math.max(1e-9, Math.hypot(gx, gy)); sc.save(); sc.translate(w / 2, t / 2); sc.rotate(Math.atan2(gy, gx)); sc.fillStyle = '#0f1f1a'; sc.fillRect(-1e5, -1e5, 1e5 - at.ahead[2] / slope, 2e5); sc.restore(); }   // the ground: the horizon is a straight line on a flat picture
+    // The horizon with the points of the compass, and two fainter lines a third and two thirds of the way up.
+    [[0, 'rgba(255,255,255,.75)', 1.5], [30, 'rgba(255,255,255,.18)', 1], [60, 'rgba(255,255,255,.18)', 1]].forEach(function (l) { sc.beginPath(); var pen = false; for (var a = 0; a <= 360; a += 3) { var p = spot(a, l[0]); if (!p) { pen = false; continue; } if (pen) sc.lineTo(p.x, p.y); else sc.moveTo(p.x, p.y); pen = true; } sc.strokeStyle = l[1]; sc.lineWidth = l[2]; sc.stroke(); });
+    sc.textAlign = 'center'; sc.textBaseline = 'middle'; ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach(function (n, i) { var p = spot(i * 45, 0); if (!p) return; sc.font = (n.length < 2 ? '700 16px ' : '600 12px ') + 'Inter, system-ui, sans-serif'; sc.fillStyle = '#fff'; sc.fillText(n, p.x, p.y + 16); });
+    var all = up.all = overhead(), taken = [], mid = null; all.forEach(function (o) { o.on = spot(o.az, o.el); if (o.on && (o.on.x < -20 || o.on.y < -20 || o.on.x > w + 20 || o.on.y > t + 20)) o.on = null; if (o.on && o.on.off < 9 && (!mid || o.on.off < mid.on.off)) mid = o; });
+    if (mid) taken.push(tell(mid, true)); all.forEach(function (o) { if (o.on && o !== mid) tell(o); });
+    all.slice().reverse().forEach(function (o) {
+      if (!o.on) return; var p = o.on, on = o === mid, plane = o.what === 'plane', role = ROLE[o.x[plane ? 14 : 11]], big = plane ? Math.max(0.8, Math.min(2.2, 14 / (o.far + 4))) : 0.9, next = plane && spot(o.then.az, o.then.el), a = next ? Math.atan2(next.x - p.x, p.y - next.y) : 0;
+      if (on) { sc.beginPath(); sc.arc(p.x, p.y, 13 * big + 8, 0, 7); sc.strokeStyle = '#fff'; sc.lineWidth = 2; sc.stroke(); }
+      if (role) { sc.beginPath(); sc.arc(p.x, p.y, 13 * big, 0, 7); sc.fillStyle = role[0]; sc.fill(); }
+      sc.save(); sc.translate(p.x, p.y); sc.rotate(a); sc.scale(big, big); sc.lineWidth = 1.6 / big; sc.strokeStyle = 'rgba(8,14,26,.9)'; var shape = plane ? o.x[12] & 2 ? COPTER : PLANE : BOAT; sc.stroke(shape); sc.fillStyle = role ? '#fff' : plane ? tint(o.x) : '#2dd4bf'; sc.fill(shape); sc.restore();
+    });
+    function tell(o, on) {   // its name and height under it, unless another's are there already
+      sc.font = '600 12px Inter, system-ui, sans-serif'; var wide = Math.max(sc.measureText(o.name).width, sc.measureText(o.says).width) + 14, x = o.on.x, y = o.on.y + 24, b = [x - wide / 2, y, x + wide / 2, y + 34]; if (!on && taken.some(function (q) { return b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]; })) return; if (!on) taken.push(b);
+      sc.fillStyle = on ? '#fff' : 'rgba(15,23,42,.82)'; sc.beginPath(); sc.roundRect(b[0], b[1], wide, 34, 8); sc.fill(); sc.fillStyle = on ? '#0f172a' : '#fff'; sc.fillText(o.name, x, y + 10); sc.font = '500 11px Inter, system-ui, sans-serif'; sc.fillStyle = on ? '#334155' : '#cbd5e1'; sc.fillText(o.says, x, y + 24); return b;
+    }
+    if (Date.now() - up.said > 400) { up.said = Date.now(); saySky(mid, at); }
+  }
+  function saySky(mid, at) {   // in words what is in the middle, or which way to turn for something
+    var t, b = $('sky-pick'), seenNow = up.all.some(function (o) { return o.on; }), az = Math.atan2(at.ahead[0], at.ahead[1]) / RAD, el = Math.asin(Math.max(-1, Math.min(1, at.ahead[2]))) / RAD;
+    if (!up.heard) t = 'Listening for what is up there';
+    else if (!up.all.length) t = 'Nothing in the sky near ' + (up.mine ? 'you' : 'there') + ' that can be heard just now.';
+    else if (!seenNow) { var o = up.all.filter(function (x) { return x.what === 'plane'; })[0] || up.all[0], side = turn(o.az - az), rise = o.el - el; t = o.name + ' is ' + [Math.abs(side) < 12 ? '' : Math.abs(side) > 150 ? 'behind you' : 'to the ' + (side > 0 ? 'right' : 'left'), rise > 12 ? 'higher up' : rise < -12 ? 'lower down' : ''].filter(Boolean).join(', ') + '.'; }
+    else if (up.poor) t = 'The compass is unsure. Move the phone in a figure of eight, or drag to line it up.';
+    else t = up.held ? up.nudge ? 'Lined up by hand' : 'Out of line? Drag it to fit.' : (up.mine ? '' : 'Your location is off, so this is the sky over the middle of your map. ') + (up.still && PHONE.matches ? 'Motion is off for this site, so drag to look round.' : 'Drag to look round.');
+    if ($('sky-say').textContent !== t) $('sky-say').textContent = t; var name = mid ? 'More about ' + mid.name : ''; b.hidden = !mid; if (b.textContent !== name) b.textContent = name; up.mid = mid;
+  }
+  function askSky() {
+    if (!up || document.hidden) return; var me2 = up, la = up.at[0], lo = up.at[1], fail = function (e) { if (up === me2 && !up.heard) $('sky-say').textContent = e.message; up && (up.said = Date.now() + 3000); };
+    if (show.planes) get('/radar/planes?lat=' + la.toFixed(3) + '&lon=' + lo.toFixed(3) + '&nm=75').then(function (d) { if (up !== me2) return; up.planes = d.planes; up.when = Date.now() - (d.now - d.at) * 1000; if (!up.heard && !up.held) { up.heard = true; face(); } up.heard = true; }).catch(fail);
+    if (show.ships && (!up.sea || Date.now() - up.sea > 20000)) { up.sea = Date.now(); get('/radar/ships?' + box(L.latLng(la, lo).toBounds(48000))).then(function (d) { if (up === me2) { up.ships = d.ships; if (!show.planes) up.heard = true; } }).catch(fail); }
+  }
+  function face() { var o = overhead().filter(function (x) { return x.what === 'plane'; }).sort(function (a, b) { return b.el - a.el; })[0]; if (o) { up.az = o.az; up.el = Math.max(4, Math.min(80, o.el)); } }   // with no sensors, begin at the one highest in the sky
+  function stand(ll, mine) { if (!up) return; up.at = ll; up.mine = mine; up.sea = 0; get('/radar/north?lat=' + ll[0].toFixed(1) + '&lon=' + ll[1].toFixed(1)).then(function (d) { if (up) up.east = d.east; }).catch(function () {}); askSky(); }
+  var FEEL = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+  $('b-sky').addEventListener('click', function () {
+    var c = map.getCenter().wrap(); up = { at: me || [c.lat, c.lng], mine: !!me, az: 0, el: 25, east: 0, nudge: 0, off: null, planes: [], ships: [], all: [], when: Date.now(), said: 0 }; sky.hidden = false; $('sky-pick').hidden = $('sky-eye').hidden = true; $('sky-say').textContent = 'Finding where you are'; skyPen.focus({ preventScroll: true });
+    // An iPhone asks before it says how it is held, and only straight after a tap.
+    var D = window.DeviceOrientationEvent, asked = D && D.requestPermission ? D.requestPermission().catch(function () { return 'denied'; }) : Promise.resolve('granted'); asked.then(function (a) { if (!up) return; if (a === 'granted') window.addEventListener(FEEL, felt); else up.still = true; });
+    if (me) stand(me, true); else if (!navigator.geolocation) stand(up.at, false); else locate(function (ll) { stand(ll, true); }, function () { if (up) stand(up.at, false); });
+    up.timer = setInterval(askSky, 5000); requestAnimationFrame(paintSky);
+  });
+  function shutSky() { if (!up) return; clearInterval(up.timer); up = null; window.removeEventListener(FEEL, felt); eye(false); sky.hidden = true; $('b-sky').focus({ preventScroll: true }); }
+  function eye(on) {   // the camera behind it. The picture stays in the phone
+    var v = $('sky-cam'), b = $('sky-eye'); if (v.srcObject) v.srcObject.getTracks().forEach(function (t) { t.stop(); }); v.srcObject = null; v.hidden = true; b.setAttribute('aria-pressed', 'false'); if (!on) return;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (s) { if (!up) { s.getTracks().forEach(function (t) { t.stop(); }); return; } v.srcObject = s; v.hidden = false; b.setAttribute('aria-pressed', 'true'); return v.play(); }).catch(function (e) { ui.toast(e.name === 'NotAllowedError' ? 'The camera is off for this site. Allow it in the browser\'s settings.' : 'No camera could be opened', 'err'); });
+  }
+  $('sky-eye').addEventListener('click', function () { eye(this.getAttribute('aria-pressed') !== 'true'); });
+  $('sky-shut').addEventListener('click', shutSky);
+  function open1(o) { shutSky(); go(o.what, o.x); }
+  $('sky-pick').addEventListener('click', function () { if (up && up.mid) open1(up.mid); });
+  function swing(dx, dy) { if (up.held) up.nudge -= dx; else { up.az -= dx; up.el = Math.max(-5, Math.min(88, up.el + dy)); } }
+  var pull = null; skyPen.addEventListener('pointerdown', function (e) { pull = { x: e.clientX, y: e.clientY, far: 0 }; skyPen.setPointerCapture(e.pointerId); });
+  skyPen.addEventListener('pointermove', function (e) { if (!pull || !up) return; var dx = e.clientX - pull.x, dy = e.clientY - pull.y; pull.far += Math.abs(dx) + Math.abs(dy); pull.x = e.clientX; pull.y = e.clientY; if (pull.far > 6) swing(dx / up.scale / RAD, dy / up.scale / RAD); });
+  skyPen.addEventListener('pointerup', function (e) { var p = pull; pull = null; if (!p || p.far > 6 || !up) return; var hit = up.all.filter(function (o) { return o.on; }).map(function (o) { return { o: o, d: Math.min(Math.hypot(o.on.x - e.clientX, o.on.y - e.clientY), Math.hypot(o.on.x - e.clientX, o.on.y + 40 - e.clientY)) }; }).sort(function (a, b) { return a.d - b.d; })[0]; if (hit && hit.d < 36) open1(hit.o); });
+  skyPen.addEventListener('pointercancel', function () { pull = null; });
+  document.addEventListener('keydown', function (e) { if (!up) return; var k = { ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[e.key]; if (e.key === 'Escape') shutSky(); else if (k && e.target === skyPen) { e.preventDefault(); swing(k[0], k[1]); } });
+
   // ---------- hearing the tower: YouTube's own player, loaded only when one is picked ----------
   var towers = null;
   function getTowers() { return get('/radar/atc', 45000).then(function (d) { towers = d; return d; }); }
@@ -402,12 +503,14 @@
   }
   $('live-stop').addEventListener('click', function () { $('player').textContent = ''; $('live').hidden = true; map.invalidateSize(); });
   var allCams = false;
+  // How many planes are at each of the first few, asked one after another and only while the list is open: the feed takes one question a second, and the map is asking too.
+  function busyness(xs) { var x = xs.shift(); if (!x || !$('atc').open || !x[1].isConnected) return; get('/radar/planes?lat=' + x[0].at[0].toFixed(2) + '&lon=' + x[0].at[1].toFixed(2) + '&nm=25', 30000).then(function (d) { x[1].lastChild.textContent = d.planes.length + ' planes'; }).catch(function () {}).then(function () { setTimeout(function () { busyness(xs); }, 1500); }); }
   function drawTowers() {
     var host = $('atc-in'); host.textContent = '';
     var order = {}; towers.atc.forEach(function (t, i) { if (order[t.iata] == null) order[t.iata] = i; }); towers.atc.sort(function (a, b) { return order[a.iata] - order[b.iata]; });   // an airport's streams together, the most watched airport first
     var one = function (t, n) { var b = button('', function () { listen(t); }, 'ui-row two'); return add(b, add(h('span', 'what', t.town + (t.runways ? ', runway ' + t.runways : n ? ' ' + n : '')), h('small', '', t.iata + '. ' + t.by)), h('span', 'end ui-num', '')); };
     if (!towers.atc.length) host.appendChild(h('p', 'ui-empty', 'No airport is streaming its tower just now.'));
-    else { host.appendChild(h('p', 'ui-dim', 'The camera and the tower\'s radio, live, beside the map of the same planes. Only in the United States, where anybody may listen. In the UK it is against the law.')); var l = h('div', 'ui-list'), seenAt = {}; towers.atc.forEach(function (t) { seenAt[t.iata] = (seenAt[t.iata] || 0) + 1; var r = one(t, seenAt[t.iata] > 1 ? seenAt[t.iata] : ''); l.appendChild(r); if (seenAt[t.iata] === 1) get('/radar/planes?lat=' + t.at[0].toFixed(2) + '&lon=' + t.at[1].toFixed(2) + '&nm=25', 30000).then(function (d) { r.lastChild.textContent = d.planes.length + ' planes'; }).catch(function () {}); }); host.appendChild(l); }
+    else { host.appendChild(h('p', 'ui-dim', 'The camera and the tower\'s radio, live, beside the map of the same planes. Only in the United States, where anybody may listen. In the UK it is against the law.')); var l = h('div', 'ui-list'), seenAt = {}, first5 = []; towers.atc.forEach(function (t) { seenAt[t.iata] = (seenAt[t.iata] || 0) + 1; var r = one(t, seenAt[t.iata] > 1 ? seenAt[t.iata] : ''); l.appendChild(r); if (seenAt[t.iata] === 1 && first5.length < 5) first5.push([t, r]); }); host.appendChild(l); busyness(first5); }
     if (towers.cameras.length) { host.appendChild(h('h3', 'mt-3', 'Cameras, sound not promised')); var c = h('div', 'ui-list'); (allCams ? towers.cameras : towers.cameras.slice(0, 5)).forEach(function (t) { c.appendChild(one(t)); }); host.appendChild(c); if (!allCams && towers.cameras.length > 5) host.appendChild(button('Show ' + (towers.cameras.length - 5) + ' more', function () { allCams = true; drawTowers(); }, 'ui-more')); }
   }
   $('b-atc').addEventListener('click', function () { $('atc').showModal(); getTowers().then(drawTowers).catch(function (e) { $('atc-in').textContent = ''; $('atc-in').appendChild(h('p', 'ui-empty', e.message)); }); });
@@ -419,14 +522,20 @@
   ['planes', 'ships'].forEach(function (k) { var b = $('t-' + k); b.setAttribute('aria-pressed', String(show[k]));
     b.addEventListener('click', function () { show[k] = !show[k]; b.setAttribute('aria-pressed', String(show[k])); var o = {}; o[k] = show[k]; keep(o); if (!show[k] && chosen && chosen[k === 'planes' ? 'plane' : 'ship']) pick(); if (!show[k] && k === 'ships') boatNote(''); count(); draw(); if (show[k]) (k === 'planes' ? askPlanes : askShips)(); }); });
   $('here2').addEventListener('click', function () { $('here').click(); });
-  $('here').addEventListener('click', function () { if (!navigator.geolocation) { ui.toast('This browser cannot say where you are', 'err'); return; }
-    navigator.geolocation.getCurrentPosition(function (g) { me = [g.coords.latitude, g.coords.longitude]; map.setView(me, 10); askPlanes(); askShips(); }, function () { ui.toast('Could not find where you are', 'err'); }, { timeout: 10000, maximumAge: 60000 }); });
+  function locate(yes, no) {   // where this phone is, or in words why not and what to do
+    if (!window.isSecureContext) { no('Where you are is only given to a page on https'); return; } if (!navigator.geolocation) { no('This browser cannot say where you are'); return; }
+    navigator.geolocation.getCurrentPosition(function (g) { me = [g.coords.latitude, g.coords.longitude]; yes(me); }, function (e) { no(e.code === 1 ? 'Location is off for this site. Allow it in the browser\'s settings, then try again.' : e.code === 3 ? 'Finding you took too long. Try again, outside or by a window.' : 'Your phone does not know where it is just now. Check that location is on, then try again.'); }, { timeout: 10000, maximumAge: 60000 });
+  }
+  $('here').addEventListener('click', function () { locate(function (ll) { map.setView(ll, 10); askPlanes(); askShips(); }, function (why) { ui.toast(why, 'err'); }); });
+  var which = [];   // the boats a search came to, when it was more than one
+  function drawWhich(page) { $('which-in').textContent = ''; pages($('which-in'), which, page, drawWhich, function (r) { return line2(r, 'ship', r[0][1] || 'Boat ' + r[0][0], function () { $('which').close(); go('ship', r[0]); }); }); }
   $('find').addEventListener('submit', function (e) {
     e.preventDefault(); var q = $('q').value.trim(), c = map.getCenter().wrap(); if (!q) return; $('q').blur(); note('Looking for ' + q);
     get('/radar/find?q=' + encodeURIComponent(q) + '&lat=' + c.lat.toFixed(2) + '&lon=' + c.lng.toFixed(2), 25000).then(function (d) {
       if (d.airport) { note(''); go('field', d.airport); }
       else if (d.plane) { note(''); go('plane', d.plane); }
-      else if (d.ships.length) { note(d.ships.length > 1 ? d.ships.length + ' boats match. This is the first.' : ''); go('ship', d.ships[0]); }
+      else if (d.ships.length === 1) { note(''); go('ship', d.ships[0]); }
+      else if (d.ships.length) { note(''); var c2 = [c.lat, c.lng]; which = d.ships.map(function (s) { return [s, s[2], silent(s) ? 'Last heard ' + since(s) : reach(miles(c2, [s[3], s[4]])) + ' away']; }); drawWhich(0); $('which').showModal(); }
       else note(d.route ? (d.route.number || d.route.icao) + ' flies ' + d.route.from.town + ' to ' + d.route.to.town + '. It is not in the air just now, or no receiver can hear it.' : 'Nothing found for ' + q + '.');
     }).catch(function (e2) { note(/Timeout/.test(e2.name) ? 'That took too long. Try again.' : e2.message); });
   });
