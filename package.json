@@ -1,0 +1,10 @@
+{
+  "name": "radar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "sh tests/run",
+    "prove": "node tests/prove.mjs",
+    "look": "python3 tests/serve.py"
+  }
+}

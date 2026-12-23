@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""The Radar page's reference book, /var/lib/radar/radar.db: airports, runways and radio frequencies (OurAirports, public
+domain), ports (UN/LOCODE), towns (GeoNames, CC BY), when and how each aircraft was built (OpenSky's aircraft database, April 2024, its
+last, and tar1090-db for what came after), which ones are police, ambulance, coastguard, fire or military (plane-alert-db), and
+the navies' ships by the number their transmitters send (Wikidata, CC0).
+Run it once to begin, then once a month. The aircraft file does not change, so it is read once and carried over.
+A download that comes back short leaves the old book in place. `radar-data --check` tests the reading of a port's position.
+"""
+import csv, gzip, html, io, os, re, sqlite3, sys, time, urllib.parse, urllib.request, zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import radar   # for `bare`: names are filed here the way the page looks them up
+
+DB = os.environ.get("RADAR_DATA", "/var/lib/radar") + "/radar.db"
+AIR = "https://davidmegginson.github.io/ourairports-data/"
+PORTS = "https://raw.githubusercontent.com/datasets/un-locode/main/data/code-list.csv"
+TOWNS = "https://download.geonames.org/export/dump/cities5000.zip"
+NEWER = "https://github.com/wiedehopf/tar1090-db/raw/csv/aircraft.csv.gz"
+SPECIAL = "https://raw.githubusercontent.com/sdr-enthusiasts/plane-alert-db/main/plane-alert-db.csv"
+CRAFT = "https://s3.opensky-network.org/data-samples/metadata/aircraftDatabase.zip"
+
+# Ships with a transmitter's number, when they left service if they have (asking for only those still in it times out), and either a number on the side or a navy (Q4508) that runs them.
+NAVY = """SELECT ?sLabel ?mmsi ?hull ?gone WHERE { ?s wdt:P587 ?mmsi . { ?s wdt:P879 ?x } UNION { ?s wdt:P137/wdt:P31/wdt:P279* wd:Q4508 }
+    OPTIONAL { ?s wdt:P879 ?hull } OPTIONAL { ?s wdt:P730 ?gone } SERVICE wikibase:label { bd:serviceParam wikibase:language "en" } }"""
+# A free photo of each ship a navy, coastguard or army runs, or of her class. In pieces, for all of it at once times out. Many ships
+# carry no date, old ones too, so those are marked: the page takes one only if the photo itself is recent.
+WHO = {"navies": "?n wdt:P31 wd:Q4508 .", "others": "VALUES ?n { wd:Q11224 wd:Q333386 wd:Q20427391 wd:Q1508488 wd:Q3267995 wd:Q9212 }"}
+SHOTS = """SELECT DISTINCT ?s ?sLabel ?n ?hull ?image ?in WHERE { %s ?s wdt:P137 ?n %s OPTIONAL { ?s wdt:P879 ?hull } OPTIONAL { ?s wdt:P730 ?gone } OPTIONAL { ?s wdt:P729 ?in } OPTIONAL { ?s wdt:P571 ?made }
+    FILTER(!BOUND(?gone)) FILTER(!BOUND(?in) || YEAR(?in) > 1965) FILTER(!BOUND(?made) || YEAR(?made) > 1965) SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul,de,fr,sv,da,nb,pl,es,it,nl,pt" } }"""
+OWN, SISTER = "; wdt:P18 ?image .", "; wdt:P289 ?c . ?c wdt:P18 ?image . FILTER NOT EXISTS { ?s wdt:P18 ?own }"
+# What Wikidata lacks. Each was checked against another register, or sends her own name.
+NAVY_TOO = {"503110000": ("HMAS Arunta", "FFH 151"), "503000021": ("HMAS Adelaide", "L01"), "503778000": ("HMAS Canberra", "L02"), "503000122": ("HMAS Brisbane", "DDG 41"),
+            "503172000": ("HMAS Supply", "A195"), "503654700": ("HMAS Parramatta", "FFH 154")}
+
+
+def get(url, **more):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={**radar._ua(url), **more}), timeout=300) as r:
+        return r.read()
+
+
+def wikidata(query):
+    """Its answer as rows. It has bad minutes, and in an outage takes one question a minute: it says how long to wait."""
+    for go in range(8):
+        time.sleep(2)
+        try:
+            return list(csv.DictReader(io.StringIO(get("https://query.wikidata.org/sparql?query=" + urllib.parse.quote(query), Accept="text/csv").decode())))
+        except OSError as e:
+            if go == 7:
+                raise
+            wait = getattr(e, "headers", None) and e.headers.get("Retry-After") or ""
+            time.sleep(min(600, int(wait)) if wait.isdigit() else 65)
+
+
+def rows(url, least):
+    got = list(csv.DictReader(io.StringIO(get(url).decode("utf-8", "replace"))))
+    if len(got) < least:
+        raise SystemExit(f"{url} came back with {len(got)} rows, not {least} or more: the old book stays")
+    return got
+
+
+def spot(s):
+    """'5126N 00247W' as degrees."""
+    m = re.fullmatch(r"(\d\d)(\d\d)([NS]) (\d\d\d)(\d\d)([EW])", s or "")
+    return m and (round((int(m[1]) + int(m[2]) / 60) * (1 if m[3] == "N" else -1), 4), round((int(m[4]) + int(m[5]) / 60) * (1 if m[6] == "E" else -1), 4))
+
+
+num = lambda s: float(s) if re.fullmatch(r"-?\d+(\.\d+)?", s or "") else None
+
+
+ROLES = {"UK National Police Air Service": "police", "Police Forces": "police", "Flying Doctors": "ambulance", "Coastguard": "rescue", "Aerial Firefighter": "fire", "Fire Fighting": "fire",
+         "Royal Aircraft": "state", "Head of State": "state", "Governments": "state"}
+
+
+def role(r):
+    """What a listed aircraft is for, or None. The list's unmarked surveillance planes (its "Oxcart") are left as any other plane."""
+    if r["Category"] in ("Oxcart", "Historic", "UAV") and r["#CMPG"] != "Mil":
+        return None
+    return ROLES.get(r["Category"]) or ("military" if r["#CMPG"] == "Mil" and r["Category"] != "Historic" else None)
+
+
+def navy(found):
+    """(mmsi, name, hull) from Wikidata's rows. A ship with two numbers on her side has changed them: the first is as good as the other."""
+    out = {}
+    for x in found:
+        name, mmsi, hull = (x[k].strip() for k in ("sLabel", "mmsi", "hull"))
+        if not x["gone"] and re.fullmatch(r"\d{9}", mmsi) and not re.fullmatch(r"Q\d+", name) and not (mmsi in out and out[mmsi][1]):
+            out[mmsi] = (name[:50], re.sub(r"^([A-Z]) (?=\d)", r"\1", hull)[:12])
+    return [(m, *x) for m, x in {**out, **NAVY_TOO}.items()]
+
+
+def shots():
+    """(ship, name, country, hull, call sign, number, file, when she joined, 1 if it is a sister ship): what `radar._ship_photo` looks in."""
+    found = [(x, 0) for who in WHO.values() for x in wikidata(SHOTS % (who, OWN))] + [(x, 1) for x in wikidata(SHOTS % (WHO["navies"], SISTER))]
+    navies = sorted({x["n"].rpartition("/")[2] for x, _ in found})
+    land = {x["n"]: x["iso"] for i in range(0, len(navies), 150) for x in wikidata("SELECT ?n ?iso WHERE { VALUES ?n { %s } ?n wdt:P17 ?c . ?c wdt:P297 ?iso }" % " ".join("wd:" + n for n in navies[i:i + 150]))}
+    call, mmsi = ({x["s"]: x["v"] for who in WHO.values() for x in wikidata("SELECT ?s ?v WHERE { %s ?s wdt:P137 ?n ; wdt:%s ?v }" % (who, p))} for p in ("P2317", "P587"))
+    for x, sister in found:
+        file = urllib.parse.unquote(x["image"].rpartition("/")[2])
+        if file.lower().endswith((".jpg", ".jpeg")) and not re.search(r"-class |-Klasse", x["sLabel"]):
+            yield (x["s"].rpartition("/")[2], radar.bare(x["sLabel"]), land.get(x["n"], ""), re.sub(r"[^A-Z0-9]", "", x["hull"].upper()), call.get(x["s"], "").upper(), mmsi.get(x["s"], ""), file, x["in"][:4], sister)
+
+
+def newer():
+    """Aircraft since OpenSky's list ended: address, registration, type code, model and year."""
+    for l in gzip.decompress(get(NEWER)).decode("utf-8", "replace").splitlines():
+        x = (l.split(";") + [""] * 7)[:7]
+        if re.fullmatch(r"[0-9A-Fa-f]{6}", x[0]) and x[1]:
+            yield (x[0].lower(), x[1], x[4].title()[:80], x[2], x[5] if re.fullmatch(r"(19|20)\d\d", x[5]) else "", "", "")
+
+
+def craft(copters):
+    with zipfile.ZipFile(io.BytesIO(get(CRAFT))) as z, z.open(next(i for i in z.namelist() if i.endswith(".csv"))) as f:
+        for r in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8", errors="replace")):
+            if r["icaoaircrafttype"].startswith("H") and r["typecode"]:
+                copters.add(r["typecode"])
+            built = (r["built"] or r["firstflightdate"] or "")[:4]
+            engines = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(r["engines"] or ""))).strip()[:80]
+            if r["icao24"] and (r["registration"] or built):   # not who owns it: many are people, and adsbdb says "Private"
+                yield (r["icao24"].lower(), r["registration"], (r["manufacturername"] + " " + r["model"]).strip()[:80], r["typecode"], built if built.isdigit() and built > "1900" else "", r["serialnumber"][:30], engines)
+
+
+def build():
+    lands = {r["code"]: r["name"] for r in rows(AIR + "countries.csv", 200)}
+    new = DB + ".new"
+    if os.path.exists(new):
+        open(new, "w").close()
+    db = sqlite3.connect(new)
+    db.executescript("""CREATE TABLE airports (icao TEXT PRIMARY KEY, iata TEXT, name TEXT, town TEXT, country TEXT, size INTEGER, lat REAL, lon REAL, feet INTEGER);
+        CREATE INDEX airports_at ON airports (lat, lon); CREATE INDEX airports_iata ON airports (iata) WHERE iata <> '';
+        CREATE TABLE runways (icao TEXT, name TEXT, feet INTEGER, surface TEXT, heading REAL); CREATE INDEX runways_at ON runways (icao);
+        CREATE TABLE radio (icao TEXT, kind TEXT, about TEXT, mhz REAL); CREATE INDEX radio_at ON radio (icao);
+        CREATE TABLE ports (code TEXT PRIMARY KEY, name TEXT, country TEXT, lat REAL, lon REAL, rank INTEGER);
+        CREATE TABLE craft (hex TEXT PRIMARY KEY, reg TEXT, model TEXT, type TEXT, built TEXT, serial TEXT, engines TEXT) WITHOUT ROWID;
+        CREATE TABLE towns (name TEXT, country TEXT, lat REAL, lon REAL, people INTEGER); CREATE INDEX towns_at ON towns (lat, lon);
+        CREATE TABLE role (hex TEXT PRIMARY KEY, role TEXT, who TEXT) WITHOUT ROWID;
+        CREATE TABLE copters (type TEXT PRIMARY KEY) WITHOUT ROWID;
+        CREATE TABLE navy (mmsi TEXT PRIMARY KEY, name TEXT, hull TEXT) WITHOUT ROWID;""")
+    db.executemany("INSERT INTO navy VALUES (?,?,?)", navy(wikidata(NAVY)))
+    db.execute("CREATE TABLE shots (ship TEXT, name TEXT, iso TEXT, hull TEXT, call TEXT, mmsi TEXT, file TEXT, began TEXT, sister INTEGER)")
+    db.executemany("INSERT INTO shots VALUES (?,?,?,?,?,?,?,?,?)", shots())
+    db.executescript("CREATE INDEX shots_name ON shots (name); CREATE INDEX shots_hull ON shots (hull) WHERE hull <> ''; CREATE INDEX shots_call ON shots (call) WHERE call <> ''; CREATE INDEX shots_mmsi ON shots (mmsi) WHERE mmsi <> '';")
+    size = {"large_airport": 3, "medium_airport": 2, "small_airport": 1}
+    db.executemany("INSERT OR IGNORE INTO airports VALUES (?,?,?,?,?,?,?,?,?)", ((r["ident"], r["iata_code"], r["name"], r["municipality"], lands.get(r["iso_country"], ""), size[r["type"]], float(r["latitude_deg"]), float(r["longitude_deg"]), num(r["elevation_ft"]))
+                   for r in rows(AIR + "airports.csv", 60000) if r["type"] in size))
+    db.executemany("INSERT INTO runways VALUES (?,?,?,?,?)", ((r["airport_ident"], "/".join(x for x in (r["le_ident"], r["he_ident"]) if x), num(r["length_ft"]), r["surface"], num(r["le_heading_degT"])) for r in rows(AIR + "runways.csv", 30000) if r["closed"] != "1"))
+    db.executemany("INSERT INTO radio VALUES (?,?,?,?)", ((r["airport_ident"], r["type"], r["description"], num(r["frequency_mhz"])) for r in rows(AIR + "airport-frequencies.csv", 20000)))
+    known = {(x[0].split(",")[0].strip().lower(), x[1]) for x in db.execute("SELECT town, country FROM airports WHERE town <> ''")}   # Swansea has an airport; Landore, a mile off, does not
+    ports = ((r["Country"] + r["Location"], r["NameWoDiacritics"] or r["Name"], lands.get(r["Country"], ""), spot(r["Coordinates"]), sum(c in "123456" for c in r["Function"]) + 2 * ((r["NameWoDiacritics"].lower(), lands.get(r["Country"], "")) in known)) for r in rows(PORTS, 90000) if r["Location"] and "1" in r["Function"][:1])
+    db.executemany("INSERT OR IGNORE INTO ports VALUES (?,?,?,?,?,?)", ((c, n, l, *(at or (None, None)), k) for c, n, l, at, k in ports))
+    with zipfile.ZipFile(io.BytesIO(get(TOWNS))) as z:
+        towns = [l.split("\t") for l in z.read("cities5000.txt").decode("utf-8").splitlines()]
+    db.executemany("INSERT INTO towns VALUES (?,?,?,?,?)", ((t[1], lands.get(t[8], ""), float(t[4]), float(t[5]), int(t[14] or 0)) for t in towns if t[7] != "PPLX"))   # PPLX: a part of a town
+    special = [(r["$ICAO"].strip().lower(), role(r), r["$Operator"].strip()[:60]) for r in rows(SPECIAL, 10000)]
+    db.executemany("INSERT OR IGNORE INTO role VALUES (?,?,?)", (x for x in special if x[1] and re.fullmatch(r"[0-9a-f]{6}", x[0])))
+    old = 0
+    if os.path.exists(DB):
+        db.execute("ATTACH ? AS old", (DB,))
+        old = db.execute("INSERT INTO craft SELECT * FROM old.craft").rowcount
+        try:
+            db.execute("INSERT INTO copters SELECT * FROM old.copters")
+        except sqlite3.Error:
+            old = 0   # a book from before it knew helicopters: read the aircraft file again
+            db.execute("DELETE FROM craft")
+        db.commit()
+        db.execute("DETACH old")
+    if old < 400000:
+        db.executemany("INSERT OR REPLACE INTO craft VALUES (?,?,?,?,?,?,?)", craft(COPTERS := set()))
+        db.executemany("INSERT INTO copters VALUES (?)", ((t,) for t in sorted(COPTERS)))
+    # Later aircraft are added, and an address that has gone to another aircraft since is put right.
+    db.executemany("""INSERT INTO craft VALUES (?,?,?,?,?,?,?) ON CONFLICT (hex) DO UPDATE SET reg = excluded.reg, model = excluded.model, type = excluded.type, built = excluded.built, serial = '', engines = ''
+        WHERE craft.reg <> excluded.reg""", newer())
+    db.commit()
+    counts = {t: db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("airports", "runways", "radio", "ports", "craft", "towns", "role", "copters", "navy", "shots")}
+    db.execute("VACUUM")
+    db.close()
+    if counts["craft"] < 400000 or counts["ports"] < 5000 or counts["towns"] < 30000 or counts["role"] < 5000 or counts["copters"] < 50 or counts["navy"] < 400 or counts["shots"] < 8000:
+        raise SystemExit(f"short: {counts}, the old book stays")
+    os.replace(new, DB)
+    print(counts, f"{os.path.getsize(DB) / 1e6:.0f} MB")
+
+
+if __name__ == "__main__":
+    if "--check" in sys.argv:
+        assert spot("5126N 00247W") == (51.4333, -2.7833) and spot("") is None and spot("rubbish") is None
+        R = lambda c, g="Civ": role({"Category": c, "#CMPG": g})
+        assert [R("Flying Doctors"), R("UK National Police Air Service", "Pol"), R("RAF", "Mil"), R("Oxcart"), R("Joe Cool"), R("Historic", "Mil")] == ["ambulance", "police", "military", None, None, None]
+        V = lambda *a: {"gone": "", **dict(zip(("sLabel", "mmsi", "hull"), a + ("",)))}
+        got = {x[0]: x[1:] for x in navy([V("HMS Kent", "234000001", "F 78"), V("HMS Kent", "234000001", "F99"), V("Q123", "234000002"), V("HMS Bad", "12")])}
+        assert got["234000001"] == ("HMS Kent", "F78") and got["503000021"][1] == "L01" and "234000002" not in got and "12" not in got, got
+        print("ok")
+    else:
+        build()

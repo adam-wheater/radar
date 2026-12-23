@@ -1,0 +1,1235 @@
+"""Planes and boats, live: what the Radar page asks for (app.py serves it).
+
+Planes: open feeds of what volunteers' receivers hear (adsb.fi, then adsb.lol if it is down), asked only while somebody has
+the page open and never more than once a second, which is adsb.fi's rule. Who runs a plane and where it is going: adsbdb.
+A photo: Wikimedia Commons and planespotters, with the photographer's name. None of them needs a key.
+
+Boats: Open Waters (openwaters.io), an open network of volunteers' receivers and coastguards' feeds, free for personal use with no account.
+Also only while somebody is looking. aisstream.io, which everything on the web still recommends, closes on 31 December 2026,
+and AISHub wants a receiver.
+
+Open Waters, planespotters and Wikimedia ask a program to say in its User-Agent who to write to: an address or a page. Set RADAR_CONTACT
+to yours. It goes to those three and to nobody else. Without it Wikimedia is slow, planespotters refuses, and Open Waters will from 1 February 2027.
+"""
+import collections, concurrent.futures, datetime, html, json, math, os, re, sqlite3, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
+
+UA = {"User-Agent": "Mozilla/5.0 (compatible; personal-radar/1.0)"}
+CONTACT = re.sub(r"[^\w@.+:/ -]", "", os.environ.get("RADAR_CONTACT", ""))[:120]
+NAMED_UA = {"User-Agent": f"personal-radar/1.0 ({CONTACT})"} if CONTACT else UA
+NAMED_TO = ("openwaters.io", "planespotters.net", "plnspttrs.net", "wikimedia.org", "wikipedia.org", "wikidata.org")   # who asks for it, and nobody else is given it
+
+
+def _ua(url):
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return NAMED_UA if any(host == d or host.endswith("." + d) for d in NAMED_TO) else UA
+
+
+def _get(url, timeout=8, most=6_000_000, data=None):
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=_ua(url)), timeout=timeout) as r:
+        return r.read(most)
+
+
+def nm(a, b):
+    """Nautical miles between two (lat, lon)."""
+    p, q = math.radians(a[0]), math.radians(b[0])
+    h = math.sin((q - p) / 2) ** 2 + math.cos(p) * math.cos(q) * math.sin(math.radians(b[1] - a[1]) / 2) ** 2
+    return 6880.13 * math.asin(min(1, math.sqrt(h)))
+
+
+# ── The reference book (scripts/radar-data): airports, runways, radio, ports, how each aircraft was built ──
+DATA = os.environ.get("RADAR_DATA", "/var/lib/radar") + "/"   # the one folder this can write to
+BOOK = DATA + "radar.db"
+
+
+def book(sql, *args):
+    try:
+        db = sqlite3.connect(f"file:{BOOK}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return []
+    try:
+        db.row_factory = sqlite3.Row
+        return [dict(x) for x in db.execute(sql, args)]
+    except sqlite3.Error:
+        return []
+    finally:
+        db.close()
+
+
+def nearest(table, at, within, more="1", by=None):
+    """The nearest airport or port to (lat, lon) within so many nautical miles, with `off`, how far it is."""
+    dy, dx = within / 60, within / 60 / max(0.05, math.cos(math.radians(at[0])))
+    got = [{**x, "off": nm(at, (x["lat"], x["lon"]))} for x in book(f"SELECT * FROM {table} WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? AND {more}", at[0] - dy, at[0] + dy, at[1] - dx, at[1] + dx)]
+    # Of two ports a mile apart, the one with a railway and a post office as well is the one people mean: Swansea, not Landore.
+    return min((x for x in got if x["off"] <= within), key=by or (lambda x: x["off"] - 1.2 * (x.get("rank") or 0)), default=None)
+
+
+def place(a):
+    """An airport as the page shows one end of a flight."""
+    return {"code": a["iata"] or a["icao"], "icao": a["icao"], "name": a["name"], "town": (a["town"] or a["name"]).split(",")[0], "country": a["country"], "at": [a["lat"], a["lon"]]}
+
+
+# ── Planes ───────────────────────────────────────────────────────────
+FEEDS = {
+    "adsb.fi": {"near": "https://opendata.adsb.fi/api/v3/lat/{0}/lon/{1}/dist/{2}", "callsign": "https://opendata.adsb.fi/api/v2/callsign/{0}",
+                "reg": "https://opendata.adsb.fi/api/v2/registration/{0}", "hex": "https://opendata.adsb.fi/api/v2/hex/{0}", "mil": "https://opendata.adsb.fi/api/v2/mil"},
+    "adsb.lol": {"near": "https://api.adsb.lol/v2/lat/{0}/lon/{1}/dist/{2}", "callsign": "https://api.adsb.lol/v2/callsign/{0}",
+                 "reg": "https://api.adsb.lol/v2/reg/{0}", "hex": "https://api.adsb.lol/v2/hex/{0}", "mil": "https://api.adsb.lol/v2/mil"},
+}
+REACH = (25, 50, 100, 175, 250)   # how far out we ask, in nautical miles; 250 is the feeds' limit
+FRESH = 4                         # seconds one answer serves everybody looking at the same place
+_gate = threading.Lock()
+_last, _rest = {}, {}             # feed: when it was last asked, and until when it is left alone after failing
+_near = {}
+TRAILS = {}                       # hex: where it has been while somebody was looking
+RAW = {}                          # hex: (when, everything its transmitter said), for the card of the one picked
+
+
+def _ask(what, *args):
+    """One question to the first feed that answers: (aircraft, feed). Never two at once, never within a second. The first is
+    told it was too quick now and then (429) all the same: that is worth a moment's wait and one more try, not a move to the
+    second, which allows 500 questions a day and has to last."""
+    args = [urllib.parse.quote(str(a), safe="") for a in args]
+    with _gate:
+        for name, urls in FEEDS.items():
+            if _rest.get(name, 0) > time.time():
+                continue
+            for again in (False, True):
+                time.sleep(max(0, _last.get(name, 0) + (2.2 if again else 1.15) - time.time()))
+                try:
+                    d = json.loads(_get(urls[what].format(*args)))
+                    return d.get("ac") or d.get("aircraft") or [], name
+                except (OSError, ValueError) as e:
+                    quick = getattr(e, "code", 0) == 429
+                    if quick and not again and name == "adsb.fi":
+                        continue
+                    _rest[name] = time.time() + (5 if quick and name == "adsb.fi" else 1800 if quick else 45)
+                    break
+                finally:
+                    _last[name] = time.time()
+    raise OSError("no plane feed answered")
+
+
+_lists = {"mtime": None, "role": {}, "copters": set(), "navy": {}}
+
+
+def lists():
+    """What the book says an aircraft is for, {hex: (role, who)}, which type codes are helicopters, and the
+    navies' ships by number, {mmsi: 'HMAS Adelaide (L01)'}; kept in hand."""
+    try:
+        m = os.stat(BOOK).st_mtime_ns
+    except OSError:
+        m = 0
+    if _lists["mtime"] != m:
+        _lists.update(mtime=m, role={x["hex"]: (x["role"], x["who"]) for x in book("SELECT * FROM role")}, copters={x["type"] for x in book("SELECT type FROM copters")},
+                      navy={x["mmsi"]: x["name"] + (f" ({x['hull']})" if x["hull"] else "") for x in book("SELECT * FROM navy")})
+    return _lists
+
+
+# How British services call themselves on the radio, for an aircraft too new to be on the list.
+CALLS = ((re.compile(r"(UKP|NPAS)\d"), "police", "UK police"), (re.compile(r"(HLE|HELIMED)\d"), "ambulance", "UK air ambulance"), (re.compile(r"(SRG|CG|RESCUE)\d{2}"), "rescue", "HM Coastguard"))
+
+
+def job(hex_, callsign, military=False):
+    """(role, who) of an aircraft: police, ambulance, rescue, fire, state, military, or nothing."""
+    known = lists()["role"].get(hex_)
+    if known:
+        return known
+    for call, role, who in CALLS:
+        if call.match(callsign or "") and hex_.startswith("4"):   # 40 to 43 are British addresses
+            return role, who
+    return ("military", "") if military else ("", "")
+
+
+def row(a, now=None):
+    """[hex, callsign, registration, type, lat, lon, feet, knots, heading, feet a minute, squawk, size, marks, seconds old, role]
+    marks: 1 military, 2 helicopter, 4 emergency, 8 on the ground. None if it has no position, or is not an aircraft."""
+    if not isinstance(a.get("lat"), (int, float)) or not isinstance(a.get("lon"), (int, float)):
+        return None
+    if a.get("t") in ("GND", "TWR", "SERV") or str(a.get("category") or "")[:1] == "C":
+        return None   # an airport's trucks and its tower send positions too
+    alt, cat, hex_ = a.get("alt_baro"), str(a.get("category") or ""), str(a.get("hex", "")).strip("~")
+    marks = (1 if int(a.get("dbFlags") or 0) & 1 else 0) | (2 if cat == "A7" or a.get("t") in lists()["copters"] else 0) | (8 if alt == "ground" else 0)
+    if a.get("squawk") in ("7500", "7600", "7700") or a.get("emergency") not in (None, "none"):
+        marks |= 4
+    num = lambda v: round(v) if isinstance(v, (int, float)) else None
+    head = next((a[k] for k in ("track", "true_heading", "mag_heading", "calc_track") if isinstance(a.get(k), (int, float))), None)
+    return [hex_, str(a.get("flight") or "").strip(), a.get("r") or "", a.get("t") or "", round(a["lat"], 4), round(a["lon"], 4),
+            0 if alt == "ground" else num(alt), num(a.get("gs")), num(head), num(a.get("baro_rate", a.get("geom_rate"))), a.get("squawk") or "",
+            int(cat[1]) if re.fullmatch(r"A\d", cat) else 0, marks, round(a.get("seen_pos") or 0, 1), job(hex_, a.get("flight"), marks & 1)[0]]
+
+
+def planes(lat, lon, reach, fresh=FRESH):
+    """Every plane within `reach` nautical miles, at most `fresh` seconds old."""
+    reach = next((r for r in REACH if r >= reach), REACH[-1])
+    key = (round(lat, 1), round(lon, 1), reach)
+    hit = _near.get(key)
+    if hit and time.time() - hit["at"] < fresh:
+        return hit
+    try:
+        ac, feed = _ask("near", *key)
+    except OSError:
+        if hit and time.time() - hit["at"] < 60:
+            return hit   # a minute old and carried on along their headings is better than an empty sky
+        raise
+    now = time.time()
+    out = {"at": now, "from": feed, "reach": reach, "planes": [r for r in map(row, ac) if r]}
+    RAW.update((str(a.get("hex", "")).strip("~"), (now, a)) for a in ac)
+    for h in [h for h, v in RAW.items() if now - v[0] > 600]:
+        RAW.pop(h, None)
+    for r in out["planes"]:
+        t = TRAILS.setdefault(r[0], collections.deque(maxlen=400))
+        if not t or (now - t[-1][0] >= 10 and (r[4], r[5]) != (t[-1][1], t[-1][2])):
+            t.append((round(now), r[4], r[5], r[6]))
+    for h in [h for h, t in TRAILS.items() if now - t[-1][0] > 1800]:
+        TRAILS.pop(h, None)
+    for k in [k for k, v in list(_near.items()) if now - v["at"] > 90]:
+        _near.pop(k, None)
+    _near[key] = out
+    return out
+
+
+BRITAIN = ((52.2, -1.6), (56.9, -4.0))   # two circles of 250 miles hold the country and the sea round it
+
+
+def everywhere(role, at=None):
+    """Every aircraft of one kind, wherever the map is: the military the world over, the rest over Britain and Ireland, if
+    the map is anywhere near there: somebody looking at Sydney does not want Wakefield's police."""
+    if role == "military":
+        hit = _near.get("mil")
+        if not hit or time.time() - hit["at"] > 12:
+            try:
+                ac, feed = _ask("mil")
+            except OSError:
+                if hit:
+                    return hit["planes"]
+                raise
+            RAW.update((str(a.get("hex", "")).strip("~"), (time.time(), a)) for a in ac)
+            hit = _near["mil"] = {"at": time.time(), "from": feed, "planes": [r for r in map(row, ac) if r]}
+        return hit["planes"]
+    if at and nm(at, (54, -3)) > 900:
+        return []
+    return list({p[0]: p for c in BRITAIN for p in planes(*c, 250, fresh=12)["planes"] if p[14] and (role == "all" or p[14] == role)}.values())
+
+
+def where(at):
+    """'Over Ledbury' or '4 miles north of Ledbury'. A big town is worth going a little further for."""
+    t = nearest("towns", at, 14, by=lambda x: x["off"] - 1.5 * math.log10(1 + (x["people"] or 0) / 5000))
+    if not t:
+        return ""
+    far = t["off"] * 1.15078
+    way = math.degrees(math.atan2((at[1] - t["lon"]) * math.cos(math.radians(at[0])), at[0] - t["lat"])) % 360
+    return f"Over {t['name']}" if far < 1.5 else f"{round(far)} miles {('north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west')[round(way / 45) % 8]} of {t['name']}"
+
+
+_kept = collections.OrderedDict()
+
+
+def _keep(key, make, good=86400, bad=1800):
+    """make(), remembered: a day if it found something, half an hour if not. A look-up that failed is not remembered."""
+    hit = _kept.get(key)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    try:
+        v = make()
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            return None
+        v = None
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    _kept[key] = (time.time() + (good if v else bad), v)
+    while len(_kept) > 3000:
+        _kept.popitem(last=False)
+    return v
+
+
+def route(callsign):
+    """Where a flight number goes: {number, icao, airline, from, to}, or None. adsbdb knows most; hexdb some it does not."""
+    def end(p):
+        known = book("SELECT * FROM airports WHERE icao = ?", p["icao_code"])
+        return place(known[0]) if known else {"code": p["iata_code"], "icao": p["icao_code"], "name": p["name"], "town": p["municipality"], "country": p["country_name"], "at": [p["latitude"], p["longitude"]]}
+    def make():
+        f = json.loads(_get("https://api.adsbdb.com/v0/callsign/" + callsign))["response"]["flightroute"]
+        return {"number": f.get("callsign_iata") or "", "icao": f.get("callsign_icao") or "", "airline": (f.get("airline") or {}).get("name", ""), "from": end(f["origin"]), "to": end(f["destination"])}
+    def other():
+        ends = json.loads(_get("https://hexdb.io/api/v1/route/icao/" + callsign))["route"].split("-")
+        a, b = (book("SELECT * FROM airports WHERE icao = ?", ends[k]) for k in (0, -1))
+        return {"number": "", "icao": callsign, "airline": "", "from": place(a[0]), "to": place(b[0])} if a and b and ends[0] != ends[-1] else None
+    if not re.fullmatch(r"[A-Z0-9]{3,8}", callsign or ""):
+        return None
+    return _keep(("route", callsign), make) or _keep(("route2", callsign), other)
+
+
+def on_way(r, at):
+    """Is a plane here plausibly on this route? Numbers are reused and the list goes stale: a flight over Wales came back as
+    Charlotte to Atlanta. The way through here may be a quarter longer than straight there, plus room to go round."""
+    whole = nm(r["from"]["at"], r["to"]["at"])
+    return nm(r["from"]["at"], at) + nm(at, r["to"]["at"]) <= whole * 1.25 + 100
+
+
+def _model(maker, kind):
+    """'Boeing' and 'BOEING 737-8200' as 'Boeing 737-8200': the lists say the maker twice as often as not."""
+    maker, kind = (maker or "").strip(), (kind or "").strip()
+    return (maker + " " + (kind[len(maker):] if kind.upper().startswith(maker.upper()) else kind).strip()).strip()
+
+
+def _aircraft(hex_):
+    a = json.loads(_get(f"https://api.adsbdb.com/v0/aircraft/{hex_}"))["response"]["aircraft"]
+    return {"type": _model(a.get("manufacturer"), a.get("type")), "reg": a.get("registration") or "", "owner": a.get("registered_owner") or "", "country": a.get("registered_owner_country_name") or ""}
+
+
+def aircraft(hex_):
+    """Who runs it, and from the book when it was built, its serial number and engines."""
+    a = _keep(("aircraft", hex_), lambda: _aircraft(hex_)) or {"type": "", "reg": "", "owner": "", "country": ""}
+    b = (book("SELECT * FROM craft WHERE hex = ?", hex_) or [{}])[0]
+    if b.get("reg") and a["reg"] and b["reg"] != a["reg"]:
+        b = {}   # the address has moved to another aircraft since the book was made
+    return {**a, "type": a["type"] or b.get("model", ""), "reg": a["reg"] or b.get("reg", ""), "built": b.get("built", ""), "serial": b.get("serial", ""), "engines": b.get("engines", "")}
+
+
+_spotters = {"rest": 0}
+
+
+def _photo(hex_):
+    """planespotters' photo of this plane. It refuses a program that does not say who to write to (403): should it refuse this one, it is left alone for a day."""
+    if _spotters["rest"] > time.time():
+        raise OSError("resting")
+    try:
+        got = json.loads(_get(f"https://api.planespotters.net/pub/photos/hex/{hex_}"))["photos"]
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429):
+            _spotters["rest"] = time.time() + (86400 if e.code == 403 else 600)
+        raise
+    if not got:
+        return None
+    src, link = got[0]["thumbnail_large"]["src"], got[0]["link"]
+    if not src.startswith("https://t.plnspttrs.net/") or not link.startswith("https://www.planespotters.net/"):
+        return None
+    return {"src": src, "link": link, "by": str(got[0].get("photographer") or "")[:80]}
+
+
+_sky = {"rest": 0}
+
+
+def _track(hex_):
+    """The flight in progress from its first fix: [[seconds, lat, lon, feet, on the ground]]. OpenSky gives about 100 of
+    these a day without an account, so they are only asked for when a plane is picked."""
+    if _sky["rest"] > time.time():
+        raise OSError("resting")
+    try:
+        d = json.loads(_get(f"https://opensky-network.org/api/tracks/all?icao24={hex_}&time=0", timeout=12))
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            _sky["rest"] = time.time() + 1800
+        raise
+    return [[round(p[0]), round(p[1], 4), round(p[2], 4), None if p[3] is None else round(p[3] * 3.28084), bool(p[5])] for p in d["path"] if p[1] is not None and p[2] is not None]
+
+
+def flight(hex_, callsign, at, now=None):
+    """The whole flight as far as it is known: {path, from, to, sure, off, flown, left, done, top}. `from` is where it was
+    seen to take off when that was seen, which beats any look-up; `sure` says so."""
+    now = now or time.time()
+    path = list(_keep(("track", hex_), lambda: _track(hex_), 90, 90) or [])
+    last = path[-1][0] if path else 0
+    path += [[t, la, lo, ft, False] for t, la, lo, ft in TRAILS.get(hex_, ()) if t > last]
+    seen = None
+    if path and path[0][3] is not None:
+        a = nearest("airports", path[0][1:3], 6)
+        if a and (path[0][4] or path[0][3] < (a["feet"] or 0) + 2500):
+            seen = a
+    r = route(callsign)
+    if r and at and not on_way(r, at):
+        r = None
+    if r and seen and nm(r["from"]["at"], (seen["lat"], seen["lon"])) > 25:
+        r = None   # it took off somewhere else, so the look-up is another day's flight, and its destination is no good either
+    flown = sum(nm(a[1:3], b[1:3]) for a, b in zip(path, path[1:]))
+    out = {"number": r and r["number"], "airline": r and r["airline"], "from": r["from"] if r else place(seen) if seen else None, "to": r and r["to"], "sure": bool(seen),
+           "off": next((p[0] for p in path if not p[4]), None) if seen else None, "flown": round(flown), "top": max((p[3] for p in path if p[3] is not None), default=None), "left": None, "done": None}
+    if r and at:
+        left, gone = nm(at, r["to"]["at"]), flown if seen else nm(r["from"]["at"], at)
+        out.update(left=round(left), done=round(100 * gone / (gone + left)) if gone + left else 0)
+    step = max(1, len(path) // 700)
+    out["path"] = [[p[0], p[1], p[2], p[3]] for i, p in enumerate(path) if i % step == 0 or i == len(path) - 1]
+    return out
+
+
+def plane(hex_, callsign, at):
+    """What a tapped plane's card shows. Commons' photo of it if one is kept, being the bigger, then planespotters'."""
+    kept = photo_kept(hex_)
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        a, p = pool.submit(aircraft, hex_), pool.submit(lambda: None if kept else _keep(("photo", hex_), lambda: _photo(hex_)))
+        f = pool.submit(flight, hex_, callsign, at)
+        a, p, f = a.result(), p.result(), f.result()
+    who = job(hex_, callsign)[1]
+    p = {"by": p["by"], "link": p["link"], "licence": "planespotters.net", "src": hex_} if p else kept and {**kept, "src": hex_}
+    return {"aircraft": {**a, "for": who}, "flight": f, "photo": p or None, "look": not p}
+
+
+def cockpit(hex_):
+    """What its own instruments last said, for the card: only what was sent."""
+    a = RAW.get(hex_, (0, {}))[1]
+    n = lambda k: a[k] if isinstance(a.get(k), (int, float)) else None
+    out = {"over": where((a["lat"], a["lon"])) if n("lat") is not None and n("lon") is not None and (n("alt_baro") or 0) < 45000 else None, "mach": n("mach"), "air": n("tas"), "shown": n("ias"), "wind": [n("wd"), n("ws")] if n("ws") is not None and n("wd") is not None else None, "outside": n("oat") if (n("mach") or 0) >= 0.4 else None,   # worked out from its speed, and nonsense for a slow one
+            "set": n("nav_altitude_mcp"),
+           "qnh": n("nav_qnh"), "roll": n("roll"), "modes": [m for m in a.get("nav_modes") or [] if isinstance(m, str)][:6], "gps": n("alt_geom")}
+    return {k: v for k, v in out.items() if v not in (None, [])}
+
+
+def photo(key):
+    """The picture itself, and how many days a phone may keep it: planespotters' lets nobody keep theirs longer than one."""
+    try:
+        with open(f"{PHOTOS}{key}.jpg", "rb") as f:
+            return f.read(), 30
+    except FileNotFoundError:
+        p = (_kept.get(("photo", key)) or (0, None))[1]
+        return (_get(p["src"], most=600_000), 1) if p else (None, 0)
+
+
+def find(q, near=(51.5, -0.12)):
+    """A flight number, callsign, registration, airport or boat's name: {plane, route, ships, airport}."""
+    q = re.sub(r"\s+", " ", q.strip().upper())[:40]
+    tight = re.sub(r"[^A-Z0-9-]", "", q)
+    out = {"plane": None, "route": None, "ships": [], "airport": None}
+    def field(sql, *a):
+        x = (book(f"SELECT * FROM airports WHERE {sql} ORDER BY size DESC LIMIT 1", *a) or [None])[0]
+        return x and [x["icao"], x["iata"], x["name"], x["lat"], x["lon"], x["size"]]
+    out["ships"] = sorted((b for b in warships()["ships"] if numbered(b[1], tight)), key=lambda b: nm(near, b[3:5]))[:8]
+    if out["ships"]:
+        return out
+    if re.fullmatch(r"[A-Z]{3,4}", tight):
+        out["airport"] = field("iata = ? OR icao = ?", tight, tight)
+    out["airport"] = out["airport"] or (field("size > 1 AND (upper(town) = ? OR upper(name) LIKE ?)", q, q + " %") if len(q) > 3 else None)
+    if out["airport"]:
+        return out
+    if re.fullmatch(r"[A-Z0-9]{2,3}\d{1,4}[A-Z]{0,2}", tight):
+        out["route"] = route(tight)
+        names = list(dict.fromkeys(x for x in ((out["route"] or {}).get("icao"), tight) if x))   # BA117 flies as BAW117
+        tries = [("callsign", x) for x in names]
+    else:
+        tries = []
+    if re.fullmatch(r"[A-Z0-9]{1,3}-?[A-Z0-9]{2,6}", tight) and re.search(r"[A-Z]", tight):
+        tries.append(("reg", tight))
+    for what, x in tries[:3]:
+        got = [r for r in map(row, _ask(what, x)[0]) if r]
+        if got:
+            out["plane"] = got[0]
+            return out
+    if len(q) >= 3 and not out["route"]:
+        out["ships"] = boats_named(q, near)[:8]
+        out["airport"] = None if out["ships"] or len(q) < 4 else field("upper(name) LIKE ?", "%" + q + "%")
+    return out
+
+
+# ── Boats ────────────────────────────────────────────────────────────
+SEA = "https://ais.openwaters.io/v1/vessels"
+AREA = 98          # square degrees one question may cover; their limit without an account is 100
+_sea_gate, _sea = threading.Lock(), {"last": 0, "rest": 0}
+_boats = {}
+
+
+def kind(n):
+    """An AIS ship type number in a word."""
+    n = n if isinstance(n, int) else 0
+    return ({30: "Fishing", 31: "Tug", 32: "Tug", 33: "Dredger", 35: "Navy or military", 36: "Sailing", 37: "Pleasure boat", 50: "Pilot", 51: "Rescue or standby", 52: "Tug", 53: "Port boat", 55: "Police or patrol", 58: "Medical"}.get(n)
+            or {4: "Fast ferry", 6: "Passenger", 7: "Cargo", 8: "Tanker"}.get(n // 10, ""))
+
+
+STATUS = {0: "Under way", 1: "At anchor", 2: "Not under command", 3: "Restricted", 4: "Held by her draught", 5: "Moored", 6: "Aground", 7: "Fishing", 8: "Sailing"}
+_text = lambda s: re.sub(r"\s+", " ", str(s or "").replace("@", " ")).strip()[:40]
+
+
+def duty(kind_, name):
+    """What a boat is for, as `job` is for a plane. Most of AIS's "search and rescue" are oil rigs' standby boats, so a
+    lifeboat has to say so in her name; a warship by what she sends as her type, or by a name nobody else would use."""
+    n = (name or "").upper()
+    if kind_ == 35 or re.search(r"\bWARSHIP\b|^(RFA|USNS|NATO) ", n):   # not HMS: HMS Justice is a New York tug
+        return "military"
+    if re.search(r"LIFEBOAT|\bRNLI\b|COAST ?GUARD|\bRESCUE\b", n):
+        return "rescue"
+    return "police" if kind_ == 55 or re.search(r"\bPOLICE\b|BORDER FORCE", n) else ""
+
+
+NAVAL = re.compile(r"WARSHIP|\bNAVY\b|\bNAVAL\b|\bUS GOV|^(HMS|HMAS|HMCS|HMNZS|HNLMS|RFA|USS|USNS|USAV|NATO|FGS|ROKS|TCG|INS|SAS|ITS|JS|ADV) ")
+
+
+def christen(mmsi, name, type_=None):
+    """A warship's own name and number, or None: most do not send them, and 'AUSTRALIAN WARSHIP' is HMAS Adelaide (L01). One
+    that a navy has sold sends another name now, and keeps it."""
+    known, n = lists()["navy"].get(str(mmsi)), name.upper()
+    if known and "(" not in known and type_ in (30, 36, 37, *range(60, 70)) and not NAVAL.search(n):
+        return None   # a navy's once, and a museum's or a cruise line's now
+    if known and (not n or re.search(r"WARSHIP|\bNAVY\b|\bGOV|^[A-Z]{0,3} ?\d+$", n) or any(w in known.upper() for w in re.findall(r"[A-Z]{4,}", n) if w not in ("HMAS", "HMCS", "HMNZS", "HNLMS", "USNS", "ROKS"))):
+        return known
+
+
+def boat(f):
+    """[mmsi, name, kind, lat, lon, knots, course, status, going to, metres, when heard, duty], or None if it is not a boat."""
+    try:
+        p, (lon, lat) = f["properties"], f["geometry"]["coordinates"]
+        if p.get("kind", "vessel") != "vessel":
+            return None
+        num = lambda k: p[k] if isinstance(p.get(k), (int, float)) else None
+        way = num("cog") if num("cog") is not None else num("heading")
+        name = _text(p.get("name"))
+        navy = christen(p["mmsi"], name, p.get("type"))
+        return [str(p["mmsi"]), navy or name, "Navy or military" if navy else "Lifeboat" if re.search(r"LIFEBOAT|\bRNLI\b", name.upper()) else kind(p.get("type")), round(lat, 5), round(lon, 5), num("sog"), None if way is None else round(way),
+                STATUS.get(p.get("nav_status"), ""), _text(p.get("destination")), num("length") or 0, round(datetime.datetime.fromisoformat(p["seen"]).timestamp()), "military" if navy else duty(p.get("type"), p.get("name"))]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _sea_ask(query):
+    """One area or name question. They allow 20 a minute, so never two within 3 s, and a minute's rest after a refusal."""
+    with _sea_gate:
+        if _sea["rest"] > time.time():
+            raise OSError("resting")
+        time.sleep(max(0, _sea["last"] + 3.1 - time.time()))
+        try:
+            return json.loads(_get(SEA + "?" + urllib.parse.urlencode(query), timeout=12))
+        except (OSError, ValueError) as e:
+            _sea["rest"] = time.time() + 60
+            raise OSError(str(e))
+        finally:
+            _sea["last"] = time.time()
+
+
+def fit(s, w, n, e):
+    """The box to ask about: out to the nearest half degree, so people looking at the same water share an answer, and
+    drawn in round its middle if it is more than one question may cover."""
+    s, w, n, e = max(-85, s), max(-180, w), min(85, n), min(180, e)
+    if (n - s) * (e - w) > AREA * 0.8:
+        k = math.sqrt(AREA * 0.8 / ((n - s) * (e - w)))
+        y, x, dy, dx = (s + n) / 2, (w + e) / 2, (n - s) / 2 * k, (e - w) / 2 * k
+        s, w, n, e = y - dy, x - dx, y + dy, x + dx
+    out = [math.floor(s * 2) / 2, math.floor(w * 2) / 2, math.ceil(n * 2) / 2, math.ceil(e * 2) / 2]
+    return out if (out[2] - out[0]) * (out[3] - out[1]) <= AREA else [round(v, 2) for v in (s, w, n, e)]
+
+
+def boats(s, w, n, e, most=1500):
+    """Every boat heard in the last half hour in (at most) this box, moving ones first, and then the warships lying silent in it."""
+    box = fit(s, w, n, e)
+    key = tuple(box)
+    hit = _boats.get(key)
+    if not hit or time.time() - hit["at"] >= 20:
+        d = _sea_ask({"bbox": ",".join(map(str, box)), "max_age": "30m"})
+        got = sorted((b for b in map(boat, d.get("features") or []) if b), key=lambda b: ((b[5] or 0) <= 0.5, -b[10]))
+        for k in [k for k, v in _boats.items() if time.time() - v["at"] > 200]:
+            _boats.pop(k, None)
+        hit = _boats[key] = {"at": time.time(), "box": box, "ships": got[:most]}
+        _meet(got)
+    return {"box": hit["box"], "ships": hit["ships"] + quiet(hit["box"], hit["ships"])}
+
+
+def bound_for(text, at=None):
+    """The port a crew typed in: 'BEANR', 'GB AVO > BE ANR', 'ANTWERP'. None if it is not plainly one place."""
+    t = re.sub(r"[^A-Z >/]", " ", (text or "").upper())
+    t = re.split(r">+|/| TO ", t)[-1].strip()
+    code = t.replace(" ", "")
+    got = book("SELECT * FROM ports WHERE code = ?", code) if len(code) == 5 else []
+    got = got or (book("SELECT * FROM ports WHERE upper(name) = ? AND lat IS NOT NULL", t) if len(t) > 3 else [])
+    if len(got) > 1:   # Newport, Rhode Island or Newport, Gwent: the near one, if it is much the nearer
+        got.sort(key=lambda p: nm(at, (p["lat"], p["lon"])) if at else 0)
+        if not at or nm(at, (got[0]["lat"], got[0]["lon"])) * 3 > nm(at, (got[1]["lat"], got[1]["lon"])):
+            return None
+    return got[0] if got else None
+
+
+def stops(track):
+    """Where a boat lay still for two hours or more: [{from, to, at, port}], newest first. `track`: [[seconds, lat, lon, knots]]."""
+    out, run = [], []
+    def close():
+        if len(run) > 1 and run[-1][0] - run[0][0] >= 7200:
+            at = run[len(run) // 2][1:3]
+            p = nearest("ports", at, 8, "lat IS NOT NULL")
+            out.append({"from": run[0][0], "to": run[-1][0], "at": at, "port": p and f"{p['name']}, {p['country']}"})
+    for p in track:
+        still = p[3] is not None and p[3] < 0.6
+        if run and (not still or nm(run[0][1:3], p[1:3]) > 1.5):
+            close()
+            run = []
+        if still:
+            run.append(p)
+    close()
+    joined = []
+    for x in out:   # shifting berth is one visit
+        if joined and x["port"] and x["port"] == joined[-1]["port"] and x["from"] - joined[-1]["to"] < 6 * 3600:
+            joined[-1]["to"] = x["to"]
+        else:
+            joined.append(x)
+    return joined[::-1][:12]
+
+
+# What stands before a warship's name, in the ways the navies and the boat network write it.
+_PRE = re.compile(r"^(HMS|HMAS|HMCS|HMNZS|HNLMS|HNOMS|HSWMS|HDMS|KNM|NOCGV|KV|RFA|USS|USNS|USAV|USCGC|CGC|FGS|FS|ORP|NRP|ESPS|ESP|ITS|TCG|INS|ICGS|JS|JDS|ROKS|SAS|BNS|LE|L E|ROS|BGS|SLNS|KRI|KD|BRP|ARA|BAP|ARC|ARM|ADV|SVN|CG|MHV|DNK NAVY( PATROL)?|(ESP|SP|SE) ?NAVY"
+                  r"|(NATO |GERMAN |DANISH |SPANISH |SWEDISH |ITALIAN |BELGIAN |POLISH |NL |LV |LTU |ESPS? |US |IDN |CDN |FRENCH |BRITISH |AUSTRALIAN )?WARSHIP|MILGEM \d|(GERMAN|SPANISH|FRENCH|BELGIAN|DUTCH|ITALIAN|POLISH) (FRIGATE|SUBMARINE|CORVETTE|SHIP|PATROL VESSEL|MINEHUNTER|DESTROYER)) ")
+_HULL = re.compile(r"\b([A-Z]{1,4}[- ]?\d{1,4})\b")
+
+
+def plain(s):
+    """Capitals and figures only, a Rhön, a Rhoen and a Søløven alike."""
+    for a, b in zip("öäüøåæłßÖÄÜØÅÆŁ", ("oe", "ae", "ue", "oe", "aa", "ae", "l", "ss") + ("OE", "AE", "UE", "OE", "AA", "AE", "L")):
+        s = s.replace(a, b)
+    return re.sub(r"[^A-Z0-9]+", " ", unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().upper()).strip()
+
+
+def bare(name):
+    """A warship's name with nothing before or after it: 'FGS RHOEN A1443' and 'Rhön (A1443)' are both RHOEN."""
+    s = plain(re.sub(r"\(.*?\)", " ", name))
+    s = _HULL.sub(" ", s) if re.search(r"[A-Z]{4,}", _HULL.sub(" ", _PRE.sub("", s + " "))) else s
+    for _ in range(2):
+        s = _PRE.sub("", s.strip() + " ")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+_wiki, _wiki_gate, _wiki_rest, _patient, _files = collections.deque(), threading.Lock(), [0], threading.local(), {}
+
+
+def _commons_ask(q, site="commons.wikimedia.org"):
+    """Wikimedia takes 200 questions a minute from a program that says who to write to, and says how long to wait after too many.
+    This asks for half that at most, the background a third, so a boat somebody has tapped does not queue behind it. From one that
+    does not say (RADAR_CONTACT), 10."""
+    most, slow = (100, 60) if CONTACT else (9, 5)
+    while True:
+        with _wiki_gate:
+            now = time.time()
+            while _wiki and _wiki[0] < now - 61:
+                _wiki.popleft()
+            if now >= _wiki_rest[0] and len(_wiki) < (slow if getattr(_patient, "yes", False) else most):
+                _wiki.append(now)
+                break
+        time.sleep(1)
+    try:
+        return json.loads(_get(f"https://{site}/w/api.php", timeout=20, data=urllib.parse.urlencode({"format": "json", "action": "query", **q}).encode()))   # posted: fifty names are too long for an address
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            wait = e.headers.get("Retry-After") or ""
+            _wiki_rest[0] = time.time() + (min(600, int(wait)) if wait.isdigit() else 60) + 1
+        raise
+
+
+def _commons(**q):
+    """Photos on Wikimedia Commons: [{title, src, link, by, licence, year}]."""
+    d = _commons_ask({"prop": "imageinfo", "iiprop": "url|extmetadata|mime", "iiurlwidth": 960, "iiextmetadatafilter": "Artist|LicenseShortName|DateTimeOriginal", **q}).get("query", {})
+    out, was = [], {}
+    for x in d.get("redirects", []) + d.get("normalized", []):   # what it was asked for, by what it calls it
+        was.setdefault(x["to"], []).append(x["from"])
+    for x in sorted(d.get("pages", {}).values(), key=lambda x: x.get("index", 0)):
+        i = (x.get("imageinfo") or [{}])[0]
+        src = i.get("thumburl", "").split("?")[0]
+        if re.match(r"https://(thumb|upload)\.wikimedia\.org/", src) and i.get("mime") == "image/jpeg":
+            by = lambda k: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", (i["extmetadata"].get(k) or {}).get("value", "")))).strip()[:80]
+            year = re.search(r"\b(19|20)\d\d\b", by("DateTimeOriginal"))
+            names = [x["title"]] + was.get(x["title"], [])
+            names += [y for n in names[1:] for y in was.get(n, [])]
+            out.append({"title": x["title"][5:], "asked": [n[5:] for n in names], "src": src, "link": i["descriptionurl"], "by": by("Artist"), "licence": by("LicenseShortName"), "year": int(year[0]) if year else 0})
+    return out
+
+
+def _file(name, also=()):
+    """One file's photo, or None. Fifty go in one question, so whoever knows what is wanted next names those too."""
+    want = [n for n in dict.fromkeys([name, *also]) if n and n not in _files]
+    for i in range(0, len(want), 50):
+        got = {n: p for p in _commons(titles="|".join("File:" + n for n in want[i:i + 50]), redirects=1) for n in p["asked"]}
+        _files.update({n: got.get(n) for n in want[i:i + 50]})
+    return _files.get(name)
+
+
+def _imo(n):
+    """An IMO number that is one: crews type in anything, and the last figure checks the rest."""
+    s = str(n or "")
+    return s if re.fullmatch(r"[1-9]\d{6}", s) and sum(int(d) * k for d, k in zip(s, range(7, 1, -1))) % 10 == int(s[6]) else None
+
+
+_SIDE = ((r"SPANISH|ESPS?|(ESP|SP) ?NAVY", "ES"), (r"DANISH|HDMS|DNK NAVY( PATROL)?", "DK"), (r"GERMAN|FGS", "DE"), (r"SWEDISH|SE ?NAVY", "SE"), ("ITALIAN", "IT"), ("BELGIAN", "BE"), ("POLISH", "PL"),
+         (r"DUTCH|NL WARSHIP", "NL"), ("LV WARSHIP", "LV"), ("LTU WARSHIP", "LT"), ("US WARSHIP", "US"), ("IDN WARSHIP", "ID"), ("CDN WARSHIP", "CA"), ("FRENCH", "FR"), ("BRITISH", "GB"), ("AUSTRALIAN", "AU"))
+
+
+def _side(name):
+    """The country the words before a warship's name give, or '' if they name none: 'SPANISH WARSHIP F105' is ES."""
+    return next((iso for words, iso in _SIDE if re.match(rf"(?:{words}) ", name.upper().strip())), "")
+
+
+def _ways(mmsi, name, a):
+    """What the book has for a warship: by her number, her call sign, the number on her side, then her name. One answer a way,
+    (file, joined, sister), first her own and then a sister's; two ships it could be is no answer. The country her name gives
+    is used before the feed's."""
+    look = lambda where, *x: book(f"SELECT DISTINCT ship, file, began, sister FROM shots WHERE {where} ORDER BY began DESC LIMIT 12", *x)
+    iso, own, call = _side(name) or a.get("iso") or "", bare(name), re.sub(r"[^A-Z0-9]", "", str(a.get("call") or "").upper())
+    found = [[{**x, "began": x["began"] or "now"} for x in look("mmsi = ?", mmsi)]] + ([look("call = ?", call)] if len(call) > 3 and not call.isdigit() else []) \
+        + [look("iso = ? AND hull = ?", iso, re.sub(r"[^A-Z0-9]", "", h)) for h in _HULL.findall(name.upper().replace("(", " ").replace(")", " "))] \
+        + ([look("iso = ? AND name = ?", iso, own)] if len(own) > 2 and not _HULL.fullmatch(own) else [])
+    out = []
+    for sister in (0, 1):
+        for f in ([x for x in f if x["sister"] == sister] for f in found):
+            if f and (f[0]["began"] or len({x["ship"] for x in f}) == 1):
+                out.append((f[0]["file"], f[0]["began"], bool(sister)))
+    return out
+
+
+_named = lambda a: urllib.parse.unquote(str(a.get("image") or "").rpartition("File:")[2]).replace("_", " ")
+
+
+def _of_her(title, own):
+    """Whether a file named so is a picture of the warship: it begins with her name, with HMS or the like before it or a ship's number in
+    brackets, and is not her crest or her crew. 'Brisbane Zombie Walk 2011' is not HMAS Brisbane."""
+    t = plain(title)
+    return bool(re.match(re.escape(own) + r"\b", bare(title.rpartition(".")[0])) and (_PRE.match(t) or re.search(r"\([A-Z]{1,5}[- ]?\d{1,4}\)", title))
+                and not re.search(r"\b(CREST|LOGO|COA|ARMS|BADGE|MODEL|CREW|CEREMONY|SAILORS?|COMMANDER|CAPTAIN|BRIDGE|MEMORIAL|PLAQUE|PARADE|FREEDOM|MARCH|FUNERAL|OFFICERS?|FLAG|WREATH|BELL|MUSEUM|FUNNEL|GUN|DECK|HANGAR)\b", t))
+
+
+def _ship_photo(mmsi, name, a, navy):
+    """A free photo of a boat, or None. A warship: from the book. Any boat: what the network has, then Commons' folder for her IMO
+    number. A warship again: Commons' files that begin with her name, then a sister ship, which it says. Ships of one name follow
+    each other for a century, so a photo of one the book cannot date has to have been taken since 2005."""
+    ways = _ways(mmsi, name, a) if navy else []
+    for file, joined, sister in ways:
+        if not sister and (p := _file(file)) and (joined or p["year"] >= 2005):
+            return p
+    if _named(a) and (p := _file(_named(a))):
+        return p
+    if imo := _imo(a.get("imo")):
+        cat = f"Category:IMO {imo}"
+        sub = _commons_ask({"list": "categorymembers", "cmtype": "subcat|file", "cmlimit": 5, "cmtitle": cat})["query"]["categorymembers"]
+        if sub and (got := _commons(generator="categorymembers", gcmtype="file", gcmlimit=6, gcmtitle=next((x["title"] for x in sub if x["ns"] == 14), cat))):
+            return got[0]
+    own = bare(name)
+    if navy and len(own) > 3 and not re.fullmatch(r"[A-Z]{0,4} ?\d+|.*\b(WARSHIP|VESSEL|VSL|NAVY|SUBMARINE|EXERCISE|RHIB|GOV)\b.*", own):
+        full = re.sub(r"\s+", " ", _HULL.sub(" ", plain(re.sub(r"\(.*?\)", " ", name)))).strip()
+        for q in dict.fromkeys((full, own)):   # 'HMAS BRISBANE' before 'BRISBANE', which is mostly a city
+            got = [p for p in _commons(generator="search", gsrnamespace=6, gsrlimit=50, gsrsearch=f'intitle:"{q}" filetype:bitmap') if p["year"] >= 2005 and _of_her(p["title"], own)]
+            if got:
+                side = re.sub(r"\D", "", name.partition(" (")[2]) or "-"
+                return min(got, key=lambda p: (not re.search(rf"\b{side}\b", plain(p["title"])), bool(re.search(r"\b(CONSTRUCTION|FITTED|FITTING|LAUNCH\w*|DRY ?DOCK)\b", plain(p["title"])))))   # the number on her side in its name, and finished
+    return next(({**p, "sister": True} for file, _, sister in ways if sister and (p := _file(file))), None)
+
+
+PHOTOS = DATA + "photos/"   # fetched once and kept: Commons' licences allow it, and it is one trip and not one a tap
+
+
+def photo_kept(key):
+    """What is known of the photo of a boat (MMSI) or plane (hex), {link, by, licence, sister, other}; {} if there is none; None if nobody has
+    looked. None, too, a fortnight after finding none, or only her sister."""
+    try:
+        with open(f"{PHOTOS}{key}.json") as f:
+            p = json.load(f)
+        if not (p.get("link") and not p.get("sister")) and time.time() - p["at"] > 14 * 86400:
+            return None
+        return p if p.get("link") else {}
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _keep_photo(key, find):
+    """The same, looked for with `find` if nobody has, and the picture itself put on the disk. None if Commons did not answer."""
+    if (kept := photo_kept(key)) is not None:
+        return kept
+    try:
+        p = find() or {}
+        data = _get(p["src"], timeout=20, most=3_000_000) if p else b""
+    except (OSError, ValueError, KeyError, IndexError):
+        return None
+    if data[:2] != b"\xff\xd8":
+        p = {}
+    p = {**{k: p[k] for k in ("link", "by", "licence", "sister", "other") if k in p}, "at": round(time.time())}
+    os.makedirs(PHOTOS, exist_ok=True)
+    for path, body in ([(f"{PHOTOS}{key}.jpg", data)] if p.get("link") else []) + [(f"{PHOTOS}{key}.json", json.dumps(p).encode())]:
+        with open(path + ".new", "wb") as f:
+            f.write(body)
+        os.replace(path + ".new", path)
+    return p if p.get("link") else {}
+
+
+def photo_of(mmsi, name, a, navy):
+    return _keep_photo(mmsi, lambda: _ship_photo(mmsi, name, a, navy))
+
+
+_figures = lambda s: {x.replace("-", "").replace(" ", "") for x in re.findall(r"[A-Z]{1,3}-?\d{1,4}|\d{2,4}", s.upper())}   # 'A321', '737', 'PA28': what tells one type from another
+_MAKERS = set("AIRCRAFT AIRBUS BOEING CORP CORPORATION COMPANY INDUSTRIES HELICOPTER HELICOPTERS AVIATION SUPER GATES BEECH LOCKHEED MARTIN SIKORSKY CESSNA PIPER BELL GROUP AEROSPACE EUROCOPTER".split())
+
+
+def _same_type(title, model):
+    """Whether a file or page is about this type: 'PA-28' for 'Piper PA-28-161', 'King Air' for 'Beech King Air B200'."""
+    words = lambda s: {w for w in re.findall(r"[A-Z]{4,}", plain(s)) if w not in _MAKERS}
+    return bool(_figures(title) & _figures(model) or words(title) & words(model))
+
+
+def _type_photo(model):
+    """The picture on Wikipedia's page for a type of aircraft, or None."""
+    tidy = re.sub(r"\s+", " ", re.sub(r"(?i)\b(gates|corp|corporation|company|inc|sas|industries|aircraft)\b\.?", " ", re.sub(r"\bA-(?=\d{3})", "A", model))).strip()   # 'Airbus A-321Neo', 'Gates Learjet Corp. 35A'
+    pages = _commons_ask({"generator": "search", "gsrsearch": tidy + " aircraft", "gsrlimit": 5, "prop": "pageimages", "piprop": "name"}, "en.wikipedia.org").get("query", {}).get("pages", {}).values()
+    for x in sorted(pages, key=lambda x: x["index"]):
+        if x.get("pageimage") and _same_type(x["title"], model) and not re.search(r"(?i)\b(flight|crash|accident|incident|list|collision|operators|variants|airport|squadron)\b", x["title"]):
+            if p := _file(x["pageimage"].replace("_", " ")):
+                return {**p, "other": x["title"]}
+
+
+def _plane_photo(reg, model):
+    """A free photo of this very plane: the file's name has its registration, and its type, for a registration goes to another
+    plane when one is scrapped (Qantas's new A321 has an old 767's)."""
+    for p in sorted(_commons(generator="search", gsrnamespace=6, gsrlimit=20, gsrsearch=f'intitle:"{reg}" filetype:bitmap'), key=lambda p: -p["year"]) if len(reg) > 3 else []:
+        t = f" {plain(p['title'])} "
+        if f" {plain(reg)} " in t and _same_type(p["title"].upper().replace(reg, " "), model) and not re.search(r"\b(CRASH\w*|COCKPIT|CABIN|INTERIOR|WRECK\w*|SEATS?|ENGINE|MODEL|CREW|SAILORS?|MARINES|SOLDIERS?)\b", t):
+            return p
+
+
+def plane_shot(hex_, type_=""):
+    """The photo for a plane somebody has tapped: its own, or another of its type, which it says. Looked for now if it has to be."""
+    a = aircraft(hex_)
+    usual = book("SELECT model FROM craft WHERE type = ? AND model <> '' GROUP BY model ORDER BY count(*) DESC LIMIT 1", type_) if type_ else []
+    models = list(dict.fromkeys(m for m in (a["type"], usual and usual[0]["model"], type_) if m))
+    if p := _keep_photo(hex_, lambda: _plane_photo(a["reg"].upper(), models[0]) if models else None):
+        return {**p, "src": hex_}
+    for m in models:
+        key = "type-" + re.sub(r"[^a-z0-9]+", "-", m.lower()).strip("-")
+        if p := _keep_photo(key, lambda: _type_photo(m)):   # one for all of them
+            return {**p, "src": key}
+    return {} if photo_kept(hex_) is not None else None
+
+
+def ship_shot(mmsi):
+    """The photo for a boat somebody has tapped, looked for now if it has to be."""
+    a = _keep(("ship", mmsi), lambda: _ship_about(mmsi), 3600)
+    if a is None:
+        return None
+    known = christen(mmsi, a.get("name", ""), a.get("type"))
+    p = photo_of(mmsi, known or a.get("name", ""), a, bool(known) or duty(a.get("type"), a.get("name")) == "military")
+    return p and {**p, "src": mmsi}
+
+
+def _develop():
+    """Every warship's photo, before anybody asks: about six hundred the first time, then only those met since."""
+    _patient.yes, todo = True, []
+    for b in list(_fleet["ships"]):
+        if photo_kept(b[0]) is None:
+            a = _keep(("ship", b[0]), lambda: _ship_about(b[0]), 3600)
+            if a is not None:
+                todo.append((b[0], b[1], a))
+            time.sleep(0.7)
+    want = [f for m, n, a in todo for f in [w[0] for w in _ways(m, n, a)] + [_named(a)]]
+    try:
+        _file("", want)
+    except OSError:
+        pass   # then each asks for its own
+    for m, n, a in todo:
+        photo_of(m, n, a, True)
+        time.sleep(0.7)
+
+
+# How warships name themselves, where they do. The boat network cannot be asked for the whole world, but it can be asked for
+# a name anywhere in it.
+NAVIES = ("HMS ", "RFA ", "BRITISH WARSHIP", "US WARSHIP", "U.S. WARSHIP", "USS ", "USNS ", "US GOV", "NATO WARSHIP", "WARSHIP", "FRENCH WARSHIP", "GERMAN WARSHIP", "FGS ", "HNLMS ", "NL WARSHIP", "BELGIAN WARSHIP",
+          "ITALIAN WARSHIP", "SPANISH WARSHIP", "POLISH WARSHIP", "HMAS ", "HMNZS ", "HMCS ", "JS ", "ROKS ", "INS ", "CHINESE WARSHIP", "TCG ", "SAS ", "BRAZILIAN WARSHIP")
+_fleet = {"at": None, "ships": [], "busy": False}
+FLEET_KEPT = DATA + "fleet.json"   # so a restart does not mean three minutes of nothing
+
+
+def _still_there(b):
+    """Navy ships switch their transmitters off in harbour, so one last heard lying still is shown there for a month. One last
+    heard under way is anywhere by now: three days."""
+    return time.time() - b[10] < (3 if (b[5] or 0) > 0.5 else 30) * 86400
+
+
+def _meet(ships):
+    """Adds what has just been heard of the world's navies to what is kept. The smallest boats, and people's own that say they
+    are military, are left to the map where they are."""
+    met = {b[0]: b for b in _fleet["ships"] if _still_there(b)}
+    for b in ships:
+        if b[11] == "military" and _still_there(b) and b[10] >= met.get(b[0], b)[10] and (b[9] >= 25 or b[0] in lists()["navy"] or NAVAL.search(b[1].upper())):
+            met[b[0]] = b
+    _fleet["ships"] = sorted(met.values(), key=lambda b: -b[10])
+
+
+def _muster():
+    """Every warship there is to hear, three ways: what says it is military (type 35), by the country in its number, and one
+    with more than an answer holds (50) again by the next figure; by a navy's way of naming; and by number the ships known
+    to be a navy's that say neither, as Australia's do not. About half an hour, leaving the map most of its questions."""
+    def hear(**q):
+        time.sleep(4)
+        try:
+            got = [b for b in map(boat, _sea_ask({**q, "max_age": "720h", "max_age_moving": "72h"}).get("features") or []) if b]
+        except OSError:
+            time.sleep(30)
+            return 0
+        _meet(got)
+        return len(got)
+    def store():
+        with open(FLEET_KEPT + ".new", "w") as f:
+            json.dump({"at": _fleet["at"], "ships": _fleet["ships"]}, f)
+        os.replace(FLEET_KEPT + ".new", FLEET_KEPT)
+    def country(n):
+        if hear(q=n, type="35") >= 50 and len(n) < 5:
+            for d in "0123456789":
+                country(n + d)
+    try:
+        for n in range(20, 78):
+            country(str(n))
+            store()   # so a restart half way loses nothing
+        for name in NAVIES:
+            hear(q=name)
+        met = {b[0] for b in _fleet["ships"]}
+        rest = [m for m in lists()["navy"] if m not in met]
+        for i in range(0, len(rest), 10):   # ten is as many as one question may name
+            hear(mmsi=",".join(rest[i:i + 10]))
+        if _fleet["ships"]:
+            _fleet["at"] = time.time()
+            store()
+        _develop()
+    finally:
+        _fleet["busy"] = False
+
+
+def warships():
+    """Warships the world over, where each was last heard: {at, ships}. The first time asked it starts looking."""
+    if _fleet["at"] is None:
+        try:
+            with open(FLEET_KEPT) as f:
+                _fleet.update(json.load(f))
+        except (OSError, ValueError):
+            _fleet["at"] = 0
+    if time.time() - _fleet["at"] > 6 * 3600 and not _fleet["busy"]:
+        _fleet["busy"] = True
+        threading.Thread(target=_muster, daemon=True).start()
+    ships = [b for b in _fleet["ships"] if _still_there(b)]
+    return {"at": round(_fleet["at"]), "busy": _fleet["busy"] and not ships, "ships": ships}   # renewing a list it has is nobody's business
+
+
+def quiet(box, heard):
+    """The warships last heard in a box that are not among those heard there now."""
+    here = {b[0] for b in heard}
+    return [b for b in warships()["ships"] if b[0] not in here and box[0] <= b[3] <= box[2] and box[1] <= b[4] <= box[3]]
+
+
+# What a military type does, the rarer first: the order the list shows them in.
+DOES = (("Bomber", "B52 B1 B2 B21 T160 T95 TU95 TU22"), ("Spy plane", "R135 U2 E8 GLEX_ P3 E11A"), ("Airborne command post", "E6 E4 E4B"), ("Radar plane", "E3TF E3CF E3 E2 E737 E7 SB20 A50"), ("Submarine hunter", "P8 P3 P1 ATLA CN35"),
+        ("Drone", "Q4 Q9 MQ9 HRON Q1 Q25"), ("Fighter", "F15 F16 F18 F18S F18H F22 F35 EUFI RFAL MIR2 GRIP TOR A10 HAR J10 SU27 SU30 MG29 F5"), ("Tanker", "K35R K35E K46 KC10 A332 A339 K35A MRTT"),
+        ("Tiltrotor", "V22"), ("Transport", "C17 C130 C30J C5 C5M A400 C27J C295 C160 AN12 AN26 IL76 AN24 A124 C2 E390"), ("Trainer", "TEX2 HAWK T38 PC21 PC9 PC7 T6 M346 L39 TUCA G115 G120"))
+
+
+def does(p):
+    return next((name for name, types in DOES if p[3] in types.split()), "Helicopter" if p[12] & 2 else "Other")
+
+
+def abroad(at):
+    """'Near Kaiserslautern, Germany', for somebody who does not know the ground."""
+    t = nearest("towns", at, 90, by=lambda x: x["off"] - 25 * math.log10(1 + (x["people"] or 0) / 5000))
+    return f"Near {t['name']}, {t['country']}" if t else "Over the sea"
+
+
+def world():
+    """Every military aircraft in the air that can be heard, by what it does: [[what, [[row, who, where]]]]."""
+    out = collections.OrderedDict((name, []) for name, _ in DOES[:9])
+    for name in ("Helicopter", "Transport", "Trainer", "Other"):
+        out[name] = []
+    for p in sorted(everywhere("military"), key=lambda p: (p[3], p[1])):
+        if not p[12] & 8:
+            out[does(p)].append([p, job(p[0], p[1], True)[1], abroad(p[4:6])])
+    return [[k, v] for k, v in out.items() if v]
+
+
+def out_near(at):
+    """The same as `out_now`, for 250 miles round wherever the map is."""
+    air = [p for p in planes(*at, 250)["planes"] if (p[14] or p[12] & 1) and not p[12] & 8]
+    try:
+        sea = [b for b in boats(at[0] - 4, at[1] - 4, at[0] + 4, at[1] + 4, most=9999)["ships"] if b[11]]
+    except OSError:
+        sea = []
+    return {"planes": [[p, job(p[0], p[1], p[12] & 1)[1], where(p[4:6])] for p in sorted(air, key=lambda p: p[1])], "ships": sea}
+
+
+def out_now():
+    """The services out over Britain now, for the page's list: {planes: [[row, who, where]], ships: [row]}."""
+    air = [p for p in {p[0]: p for p in everywhere("all") + [p for p in everywhere("military") if 48 < p[4] < 62 and -12 < p[5] < 4]}.values() if not p[12] & 8]
+    hit = _boats.get("services")
+    if not hit or time.time() - hit["at"] > 180:
+        d = _sea_ask({"bbox": "49.5,-7.5,58.9,2.9", "max_age": "3h"})
+        hit = _boats["services"] = {"at": time.time(), "ships": sorted((b for b in map(boat, d.get("features") or []) if b and b[11]), key=lambda b: ((b[5] or 0) <= 0.5, b[1]))}
+    return {"planes": [[p, job(p[0], p[1], p[12] & 1)[1], where(p[4:6])] for p in sorted(air, key=lambda p: p[1])], "ships": hit["ships"] + quiet((49.5, -7.5, 58.9, 2.9), hit["ships"])}
+
+
+def _ship_about(mmsi):
+    p = json.loads(_get(f"{SEA}/{mmsi}"))["properties"]
+    x = p.get("particulars") or {}
+    out = {"name": _text(p.get("name")), "type": p.get("type"), "iso": p.get("flag"), "imo": p.get("imo"), "call": p.get("callsign"), "flag": _text(x.get("registry") or p.get("flag")), "home": _text(x.get("home_port")), "owner": _text(x.get("owner")), "manager": _text(x.get("operator")),
+           "built": x.get("year_built"), "yard": _text(x.get("yard_number")), "gross": x.get("gross_tonnage"), "dead": x.get("deadweight"), "beam": p.get("beam"), "draught": p.get("draught"),
+           "eta": _text(p.get("eta")), "near": _text(p.get("near")), "to": _text(p.get("destination")), "image": x.get("image")}
+    return {k: v for k, v in out.items() if v}
+
+
+def ship(mmsi, days=1):
+    """What a tapped boat's card adds: the whole of what is known of her, where she is bound, and where she has been."""
+    def track():
+        since = datetime.datetime.fromtimestamp(time.time() - days * 86400, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        d = json.loads(_get(f"{SEA}/{mmsi}/track?limit=1000&from={since}", timeout=15))
+        if not d.get("geometry") or d["geometry"]["type"] != "LineString":
+            return []
+        when, knots = d["properties"]["times"], d["properties"].get("sog") or []
+        return [[round(datetime.datetime.fromisoformat(t).timestamp()), round(c[1], 5), round(c[0], 5), knots[i] if i < len(knots) else None] for i, (c, t) in enumerate(zip(d["geometry"]["coordinates"], when))]
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        a, t = pool.submit(_keep, ("ship", mmsi), lambda: _ship_about(mmsi), 3600), pool.submit(_keep, ("shiptrack", mmsi, days), track, 120, 120)
+        a, t = a.result() or {}, t.result() or []
+    p = photo_kept(mmsi)
+    at = t[-1][1:3] if t else None
+    to = bound_for(a.get("to"), at)
+    return {"ship": {k: v for k, v in a.items() if k not in ("image", "name", "type", "iso")}, "photo": {**p, "src": mmsi} if p else None, "look": p is None, "track": t, "stops": stops(t) if days > 1 else [], "days": days,
+            "to": to and {"name": to["name"], "country": to["country"], "at": [to["lat"], to["lon"]] if to["lat"] is not None else None, "left": round(nm(at, (to["lat"], to["lon"]))) if at and to["lat"] is not None else None}}
+
+
+def sea(lat, lon):
+    """The sea and the wind there now (Open-Meteo): only what it has an answer for."""
+    lat, lon = round(lat * 4) / 4, round(lon * 4) / 4
+    def make():
+        q = f"latitude={lat}&longitude={lon}&current="
+        w = json.loads(_get("https://api.open-meteo.com/v1/forecast?wind_speed_unit=kn&" + q + "wind_speed_10m,wind_direction_10m,wind_gusts_10m,temperature_2m,visibility"))["current"]
+        try:
+            m = json.loads(_get("https://marine-api.open-meteo.com/v1/marine?" + q + "wave_height,wave_direction,wave_period,sea_surface_temperature"))["current"]
+        except (OSError, ValueError, KeyError):
+            m = {}
+        return {k: v for k, v in {"wind": w.get("wind_speed_10m"), "from": w.get("wind_direction_10m"), "gusts": w.get("wind_gusts_10m"), "air": w.get("temperature_2m"), "see": w.get("visibility"),
+                                  "waves": m.get("wave_height"), "every": m.get("wave_period"), "water": m.get("sea_surface_temperature")}.items() if v is not None}
+    return _keep(("sea", lat, lon), make, 900) or {}
+
+
+# ── Airports ─────────────────────────────────────────────────────────
+def airports(s, w, n, e, size):
+    return [[a["icao"], a["iata"], a["name"], round(a["lat"], 4), round(a["lon"], 4), a["size"]] for a in
+            book("SELECT * FROM airports WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? AND size >= ? ORDER BY size DESC LIMIT 250", s, n, w, e, size)]
+
+
+NOT_RADIO = {"EMR", "MISC", "OPS"}
+
+
+def airport(icao):
+    """An airport's card: the place, its runways and who to hear on what frequency."""
+    a = (book("SELECT * FROM airports WHERE icao = ?", icao) or [None])[0]
+    if not a:
+        return None
+    return {**place(a), "feet": a["feet"], "size": a["size"], "runways": [{"name": r["name"], "feet": r["feet"], "surface": r["surface"], "heading": r["heading"]} for r in book("SELECT * FROM runways WHERE icao = ? ORDER BY feet DESC LIMIT 8", icao)],
+            "radio": [{"kind": f["kind"], "about": f["about"], "mhz": f["mhz"]} for f in book("SELECT * FROM radio WHERE icao = ? AND mhz IS NOT NULL ORDER BY mhz", icao) if f["kind"] not in NOT_RADIO][:24]}
+
+
+def weather(icao):
+    """The airport's own last report if it makes one, else Open-Meteo's figures for the place: {own, wind, from, gusts, ...}."""
+    def report():
+        got = json.loads(_get(f"https://aviationweather.gov/api/data/metar?ids={icao}&format=json", timeout=25) or b"[]")
+        if not got:
+            return None
+        m = got[0]
+        return {"own": True, "at": m.get("obsTime"), "wind": m.get("wspd"), "from": m.get("wdir") if isinstance(m.get("wdir"), (int, float)) else None, "gusts": m.get("wgst"), "air": m.get("temp"), "dew": m.get("dewp"), "qnh": m.get("altim"),
+                "see": m.get("visib"), "cloud": [[c.get("cover"), c.get("base")] for c in m.get("clouds") or []][:4], "raw": str(m.get("rawOb") or "")[:300]}
+    w = _keep(("metar", icao), report, 600, 3600)
+    a = None if w else (book("SELECT lat, lon FROM airports WHERE icao = ?", icao) or [None])[0]
+    return w or ({"own": False, **sea(a["lat"], a["lon"])} if a else {})
+
+
+def around(icao, reach=45):
+    """Who is coming down towards an airport and who is climbing away from it, nearest first. By how they are flying, not
+    by any list of flights, so at a pair of close airports it can be the other one's."""
+    a = (book("SELECT * FROM airports WHERE icao = ?", icao) or [None])[0]
+    if not a:
+        return None
+    here, down, up = (a["lat"], a["lon"]), [], []
+    for p in planes(*here, reach)["planes"]:
+        far = nm(here, p[4:6])
+        if p[12] & 10 or far > reach or p[6] is None or p[8] is None or p[9] is None or p[6] - (a["feet"] or 0) > 14000:
+            continue
+        way = math.degrees(math.atan2((here[1] - p[5]) * math.cos(math.radians(here[0])), here[0] - p[4])) % 360
+        off = abs((p[8] - way + 180) % 360 - 180)
+        if p[9] < -250 and (off < 75 or far < 8):
+            down.append([round(far, 1), p])
+        elif p[9] > 250 and (off > 105 or far < 5):
+            up.append([round(far, 1), p])
+    return {"down": sorted(down, key=lambda x: x[0])[:15], "up": sorted(up, key=lambda x: x[0])[:15]}
+
+
+# ── Hearing the tower ────────────────────────────────────────────────
+# Airport channels that stream live on YouTube with the tower's radio, played in YouTube's own player, which their owners
+# allow. United States only: there the law lets anybody listen to aeronautical radio (18 USC 2511(2)(g)(ii)(IV)). In the UK it is an
+# offence to use a radio to listen or to pass on what was heard (Wireless Telegraphy Act 2006, s 48), so there is no receiver
+# of our own and no UK airport here. LiveATC forbids its audio in other people's pages, so it is only ever linked to.
+AIR = "https://airportlivestreams.com/"
+AIR_KEPT = DATA + "atc.json"
+
+
+def _title(video):
+    """What the stream is called, or None if its owner does not let other pages play it."""
+    try:
+        return str(json.loads(_get("https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(f"https://www.youtube.com/watch?v={video}"))).get("title") or "")
+    except urllib.error.HTTPError:
+        return None
+
+
+def _streams(page):
+    """The live US airports in the directory's page: [{video, icao, iata, town, name, at, by, watching}]."""
+    if "&quot;is_live&quot;" in page:
+        page = html.unescape(page)
+    read, out = json.JSONDecoder(), {}
+    for m in re.finditer(r'\{"is_live":', page):
+        try:
+            x, _ = read.raw_decode(page, m.start())
+        except ValueError:
+            continue
+        a, v = x.get("airport") or {}, str(x.get("video_id") or "")
+        if x.get("is_live") is True and a.get("country") == "United States" and a.get("iata_code") and re.fullmatch(r"[\w-]{11}", v):
+            out[v] = {"video": v, "icao": _text(a.get("icao_code")), "iata": _text(a["iata_code"]), "town": _text(a.get("city")), "name": str(a.get("name") or "")[:90], "at": [float(a["latitude"]), float(a["longitude"])],
+                      "by": str((x.get("channel") or {}).get("title") or "")[:60], "watching": (x.get("latest_stat_history") or {}).get("concurrent_views_count") or 0}
+    return list(out.values())
+
+
+def towers():
+    """Airports to listen to now, then airports to watch: {at, atc, cameras}. The directory is read at most every ten minutes."""
+    def make():
+        found = _streams(_get(AIR, timeout=20).decode("utf-8", "replace"))
+        if not found:
+            raise ValueError("the directory has changed shape")
+        with concurrent.futures.ThreadPoolExecutor(6) as pool:
+            names = list(pool.map(lambda s: _keep(("title", s["video"]), lambda: _title(s["video"]), 21600, 3600), found))
+        out = {"at": round(time.time()), "atc": [], "cameras": []}
+        for s, t in sorted(zip(found, names), key=lambda x: -x[0]["watching"]):
+            if not t or not re.search(rf"\b({re.escape(s['iata'])}|{re.escape(s['town'])})\b", t, re.I):
+                continue   # not playable here, or filed under the wrong airport
+            way = re.search(r"\bRunways? ([0-9LRC/&, ]*[0-9LRC])", t, re.I)   # two cameras at one airport look at different runways
+            s["runways"] = way[1].strip() if way else ""
+            s["title"] = re.sub(r"\s+", " ", re.sub(r"[^\x20-\x7e]", " ", t)).strip(" |-")[:110]
+            out["atc" if re.search(r"\bATC\b|tower radio|air traffic control", t, re.I) else "cameras"].append(s)
+        with open(AIR_KEPT + ".new", "w") as f:
+            json.dump(out, f)
+        os.replace(AIR_KEPT + ".new", AIR_KEPT)
+        return out
+    got = _keep(("towers",), make, 600)
+    if got:
+        return got
+    try:
+        with open(AIR_KEPT) as f:
+            old = json.load(f)
+        return old if time.time() - old["at"] < 86400 else {"at": 0, "atc": [], "cameras": []}
+    except (OSError, ValueError):
+        return {"at": 0, "atc": [], "cameras": []}
+
+
+# ── Rain ─────────────────────────────────────────────────────────────
+_rain = {"at": 0, "path": None, "time": 0}
+_drops = collections.OrderedDict()
+
+
+def rain(z, x, y):
+    """One tile of the last rain radar picture (RainViewer), kept while that picture is the last."""
+    if not (0 <= z <= 7 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise ValueError("no such tile")
+    if time.time() - _rain["at"] > 300:
+        last = json.loads(_get("https://api.rainviewer.com/public/weather-maps.json"))["radar"]["past"][-1]
+        if not re.fullmatch(r"/v2/radar/[0-9a-f]{6,40}", last["path"]):
+            raise OSError("not a picture we know")
+        _rain.update(at=time.time(), path=last["path"], time=last["time"])
+    key = (_rain["path"], z, x, y)
+    if key not in _drops:
+        _drops[key] = _get(f"https://tilecache.rainviewer.com{_rain['path']}/256/{z}/{x}/{y}/2/1_1.png", most=400_000)
+        while len(_drops) > 400:
+            _drops.popitem(last=False)
+    return _drops[key]
+
+
+# ── Tell me when ─────────────────────────────────────────────────────
+WATCH = DATA + "watch.json"
+_watch_lock = threading.Lock()
+
+
+def watches():
+    try:
+        with open(WATCH) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def _save_watches(ws):
+    with open(WATCH + ".new", "w") as f:
+        json.dump(ws, f)
+    os.replace(WATCH + ".new", WATCH)
+
+
+def watch(what, id_, name, now=None):
+    """Asks to be told when a plane lands, or a boat stops or sets off. Told once, then forgotten."""
+    if what not in ("plane", "ship") or not re.fullmatch(r"[0-9a-f]{6}" if what == "plane" else r"\d{9}", id_):
+        raise ValueError("That is not a plane or a boat.")
+    with _watch_lock:
+        ws = [w for w in watches() if w["id"] != id_]
+        if len(ws) >= 10:
+            raise ValueError("Ten is the most at once. Stop one first.")
+        now = now or time.time()
+        ws.append({"what": what, "id": id_, "name": _text(name) or id_, "since": round(now), "until": round(now + (2 if what == "plane" else 30) * 86400)})
+        _save_watches(ws)
+
+
+def unwatch(id_):
+    with _watch_lock:
+        _save_watches([w for w in watches() if w["id"] != id_])
+
+
+def check_watches(now=None):
+    """Once a minute: [(title, message)] for whatever has happened, with those watches dropped."""
+    now, told, mine = now or time.time(), [], watches()
+    for w in mine:
+        if now > w["until"]:
+            told.append((w["name"], "I have stopped watching: nothing happened in the time I give it."))
+            w["done"] = True
+            continue
+        try:
+            if w["what"] == "plane":
+                r = next((x for x in map(row, _ask("hex", w["id"])[0]) if x), None)
+                if r and not r[12] & 8:
+                    w.update(up=True, at=r[4:6], feet=r[6], seen=round(now))
+                elif w.get("up") and (r or (w.get("feet") or 99999) < 4000 and now - w["seen"] > 480):
+                    # On the ground, or it went out of hearing low down some minutes ago, as they do at a small field.
+                    a = nearest("airports", r[4:6] if r else w["at"], 8)
+                    told.append((w["name"] + " has landed", ("At " + a["name"] if a else "It is on the ground") + "."))
+                    w["done"] = True
+            elif now - w.get("asked", 0) >= 290:
+                w["asked"] = round(now)
+                b = boat(json.loads(_get(f"{SEA}/{w['id']}")))
+                if b and b[5] is not None and now - b[10] < 3600:
+                    going = b[5] > 1
+                    w["same"] = w.get("same", 0) + 1 if w.get("going") == going else 1
+                    w["going"] = going
+                    if w["same"] >= 2 and "was" not in w:
+                        w["was"] = going
+                    elif w["same"] >= 2 and w["was"] != going:   # twice running, so one odd report is not a voyage
+                        p = nearest("ports", b[3:5], 8, "lat IS NOT NULL")
+                        told.append((w["name"] + (" has set off" if going else " has stopped"), (("From " if going else "At ") + p["name"] + ", " + p["country"] if p else "Out at sea") + "."))
+                        w["done"] = True
+        except (OSError, ValueError):
+            pass
+    if mine:
+        with _watch_lock:
+            left = {w["id"]: w for w in mine}
+            _save_watches([left.get(w["id"], w) for w in watches() if not left.get(w["id"], w).get("done")])
+    return told
+
+
+def boats_named(q, near):
+    d = _sea_ask({"q": q, "around": f"{near[0]},{near[1]}"})
+    own = [b for b in warships()["ships"] if len(q) > 3 and q in b[1].upper()]   # known here by a name she does not send
+    return own + [b for b in map(boat, d.get("features") or []) if b and b[1].upper().startswith(q) and b[0] not in {x[0] for x in own}]
+
+
+def numbered(name, q):
+    """Whether q is the number on her side: 'L01', 'FFH 151' or only '151'."""
+    hull = re.sub(r"[^A-Z0-9]", "", name.upper().partition(" (")[2])
+    return len(q) > 1 and bool(hull) and q in (hull, re.sub(r"\D", "", hull))
+
+
+# ── The map under it all, for a Radar that stands alone ──────────────
+TILES = {"osm": ("https://tile.openstreetmap.org/{z}/{x}/{y}.png", 16), "sat": ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", 18)}
+_tiles = collections.OrderedDict()
+
+
+def tile(layer, z, x, y):
+    """One map tile, passed on so the page asks nobody but this server. OpenStreetMap wants tiles kept: the browser keeps each 30 days,
+    and the last 1,500 stay here."""
+    if layer not in TILES or not (0 <= z <= TILES[layer][1] and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise ValueError("no such tile")
+    key = (layer, z, x, y)
+    if key not in _tiles:
+        _tiles[key] = _get(TILES[layer][0].format(z=z, x=x, y=y), timeout=20, most=1_000_000)
+        while len(_tiles) > 1500:
+            _tiles.popitem(last=False)
+    return _tiles[key]

@@ -1,0 +1,232 @@
+"""radar.py without the internet: reading a plane and a boat, throwing out a wrong route, and asking politely."""
+import json, os, time
+os.environ["RADAR_CONTACT"] = "somebody@example.org"
+import radar
+
+# the contact goes to the boat network, which asks for one, and to nobody else
+sent, real = [], radar.urllib.request.urlopen
+class Nothing:
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def read(self, n): return b""
+radar.urllib.request.urlopen = lambda q, timeout: (sent.append(q.get_header("User-agent")), Nothing())[1]
+for u in (radar.SEA + "?bbox=1", "https://opendata.adsb.fi/api/v2/hex/1", "https://api.adsbdb.com/v0/aircraft/1", "https://ais.openwaters.io.evil.example/v1/vessels"): radar._get(u)
+assert "(somebody@example.org)" in sent[0] and not any("@" in x for x in sent[1:]), sent
+radar.urllib.request.urlopen = real
+
+# a plane, as the feeds send it
+r = radar.row({"hex": "4b1882", "flight": "SWR66C  ", "r": "HB-JHI", "t": "A333", "alt_baro": 36000, "gs": 373.1, "track": 297.8, "baro_rate": -64, "squawk": "3044", "category": "A5", "lat": 52.12345, "lon": -2.5, "seen_pos": 0.4, "emergency": "none"})
+assert r == ["4b1882", "SWR66C", "HB-JHI", "A333", 52.1235, -2.5, 36000, 373, 298, -64, "3044", 5, 0, 0.4, ""] or r[4] in (52.1234, 52.1235), r
+assert radar.row({"hex": "a"}) is None, "no position"
+assert radar.row({"hex": "7cf4d2", "lat": 1, "lon": 2, "t": "GND"}) is None and radar.row({"hex": "a", "lat": 1, "lon": 2, "category": "C2"}) is None, "a truck"
+assert radar.row({"hex": "a", "lat": 1, "lon": 2, "alt_baro": "ground", "dbFlags": 1})[12] == 9
+assert radar.row({"hex": "a", "lat": 1, "lon": 2, "squawk": "7700", "category": "A7"})[12] == 6
+
+# a route it cannot be on
+usa = {"from": {"at": [35.214, -80.94]}, "to": {"at": [33.63, -84.43]}}
+doha = {"from": {"at": [51.47, -0.46]}, "to": {"at": [25.27, 51.6]}}
+assert not radar.on_way(usa, (52, -2.7)) and radar.on_way(doha, (48.2, 16.3)) and not radar.on_way(doha, (57, -30))
+assert abs(radar.nm((51.47, -0.46), (40.64, -73.78)) - 2990) < 25, "Heathrow to JFK"
+
+# one answer serves everybody there for a few seconds; a feed that fails is left alone and the other is asked
+asked = []
+def fake(url, timeout=8, most=0):
+    asked.append((url.split("/")[2], time.time()))
+    if "adsb.fi" in url and fake.down: raise OSError("down")
+    return json.dumps({"ac": [{"hex": "abc123", "lat": 52, "lon": -2.7, "alt_baro": 1000}, {"hex": "nopos"}]}).encode()
+fake.down = False; radar._get = fake
+a = radar.planes(52.12, -2.71, 80); b = radar.planes(52.08, -2.69, 90)
+assert len(asked) == 1 and a is b and a["from"] == "adsb.fi" and a["reach"] == 100 and len(a["planes"]) == 1, asked
+fake.down = True
+assert radar.planes(55, -3, 9999)["from"] == "adsb.lol" and radar.planes(56, -3, 20)["from"] == "adsb.lol"
+fi = [t for n, t in asked if "adsb.fi" in n]; lol = [t for n, t in asked if "adsb.lol" in n]
+assert len(fi) == 2 and fi[1] - fi[0] >= 1 and lol[1] - lol[0] >= 1, "asked twice within a second, or a failed feed was not rested"
+assert len(radar.TRAILS["abc123"]) == 1, "a plane that has not moved leaves no trail"
+# told it was too quick: waits and asks the same feed again, and the scarce one is left alone; both down: what it last knew
+import urllib.error
+radar._rest.clear(); radar._near.clear(); asked.clear(); tries = []
+def quick(url, timeout=8, most=0):
+    asked.append((url.split("/")[2], time.time())); tries.append(1)
+    if len(tries) == 1: raise urllib.error.HTTPError(url, 429, "slow down", {}, None)
+    return json.dumps({"ac": [{"hex": "abc123", "lat": 52, "lon": -2.7}]}).encode()
+radar._get = quick; k = radar.planes(52, -2, 20); assert [n for n, _ in asked] == ["opendata.adsb.fi"] * 2 and asked[1][1] - asked[0][1] > 2, asked
+def dead(*a, **b): raise OSError("down")
+radar._get = dead; k["at"] -= 30; assert radar.planes(52, -2, 20) is k, "thirty seconds old is better than nothing"
+k["at"] -= 60
+try: radar.planes(52, -2, 20); raise SystemExit("served stale")
+except OSError: pass
+radar._rest.clear(); fake.down = False; radar._get = fake
+
+# boats: what one looks like, the box we may ask for, one answer shared, never twice in 3 s, and a rest after a refusal
+F = {"type": "Feature", "id": 1, "geometry": {"type": "Point", "coordinates": [-3.1, 51.45]}, "properties": {"kind": "vessel", "mmsi": 232001234, "name": "SEVERN SEA @@@@ ", "type": 70, "cog": 211.4, "sog": 11.2, "nav_status": 0, "destination": "CARDIFF@@", "length": 100, "seen": "2026-12-22T10:59:38Z"}}
+import tempfile, time
+radar.FLEET_KEPT = radar.PHOTOS = tempfile.mkdtemp() + "/"; radar._muster = lambda: None; radar._fleet.update(at=time.time(), ships=[], busy=False)   # nothing of the real ones
+assert radar.boat(F) == ["232001234", "SEVERN SEA", "Cargo", 51.45, -3.1, 11.2, 211, "Under way", "CARDIFF", 100, 1797937178, ""], radar.boat(F)
+assert radar.boat({**F, "properties": {**F["properties"], "kind": "aton"}}) is None and radar.boat({}) is None
+moored = {**F, "properties": {"mmsi": 235009999, "sog": 0, "seen": "2026-12-22T11:00:00Z"}}
+assert radar.boat(moored)[1:3] == ["", ""] and radar.boat(moored)[9] == 0
+for box in ((51, -4, 52, -3), (48, -13, 62, 4), (-80, -179, 80, 179), (51.23, -3.41, 51.31, -3.2), (40, -20, 40.4, 170)):
+    b = radar.fit(*box); assert 0 < (b[2] - b[0]) * (b[3] - b[1]) <= 100 and b[0] < b[2] and b[1] < b[3], (box, b)
+assert radar.fit(51.23, -3.41, 51.31, -3.2) == [51, -3.5, 51.5, -3]
+asked, radar._get = [], lambda url, timeout=8, most=0: (asked.append((url, time.time())), json.dumps({"features": [moored, F]}).encode())[1]
+a = radar.boats(51.1, -3.9, 51.9, -3.1); b = radar.boats(51.2, -3.8, 51.8, -3.2)
+assert len(asked) == 1 and a == b and [x[0] for x in a["ships"]] == ["232001234", "235009999"], "moving first, one question"
+assert radar.find("severn")["ships"][0][0] == "232001234" and asked[-1][1] - asked[0][1] >= 3 and "around=51.5" in asked[-1][0]
+def no(*a, **k): raise OSError("429")
+radar._get, radar._sea["last"] = no, 0
+for _ in (1, 2):
+    try: radar.boats(10, 10, 11, 11); raise SystemExit("no error")
+    except OSError as e: said = str(e)
+assert said == "resting", "asked again straight after a refusal"
+
+# the book: a small one with what these need
+import sqlite3, tempfile
+radar.BOOK = tempfile.mkdtemp() + "/b.db"; d = sqlite3.connect(radar.BOOK)
+d.executescript("""CREATE TABLE airports (icao TEXT, iata TEXT, name TEXT, town TEXT, country TEXT, size INTEGER, lat REAL, lon REAL, feet INTEGER); CREATE TABLE ports (code TEXT, name TEXT, country TEXT, lat REAL, lon REAL, rank INTEGER);
+CREATE TABLE craft (hex TEXT, reg TEXT, model TEXT, type TEXT, built TEXT, serial TEXT, engines TEXT);
+INSERT INTO airports VALUES ('EGLL','LHR','London Heathrow Airport','London','United Kingdom',3,51.47,-0.46,83),('KJFK','JFK','JFK','New York','United States',3,40.64,-73.78,13),('EGCC','MAN','Manchester Airport','Manchester','United Kingdom',3,53.35,-2.27,257);
+INSERT INTO ports VALUES ('BEANR','Antwerpen','Belgium',51.2167,4.4167,6),('GBSWA','Swansea','United Kingdom',51.6333,-3.9667,4),('GBLAO','Landore','United Kingdom',51.6333,-3.9167,2),('GBNWP','Newport','United Kingdom',51.58,-3.0,3),('USNPT','Newport','United States',41.5,-71.3,3),('USXXX','Nowhere','United States',NULL,NULL,1);
+INSERT INTO craft VALUES ('abc123','G-OLD','Old thing','','1979','1','')"""); d.commit(); d.close()
+assert [(p := radar.bound_for(t, (51.5, -3.5))) and p["code"] for t in ("BEANR", "GB SWA > BE ANR", "SWANSEA", "NEWPORT", "FOR ORDERS", "", "FISHING")] == ["BEANR", "BEANR", "GBSWA", "GBNWP", None, None, None]
+assert radar.bound_for("NEWPORT") is None, "two of them and nothing to choose by"
+
+# stops: two hours still or more; shifting berth is one visit; a pause at sea has no port
+H = 3600; at = lambda t, la, lo, k: [t * H, la, lo, k]
+t = [at(0, 51.617, -3.922, 0), at(5, 51.617, -3.922, 0.1), at(6, 51.60, -3.95, 4), at(7, 51.62, -3.94, 0), at(12, 51.62, -3.94, 0), at(14, 51.3, -4.5, 9), at(15, 50.9, -5.5, 0), at(18, 50.9, -5.5, 0), at(19, 50.7, -5.6, 8), at(20, 50.6, -5.6, 0), at(21, 50.6, -5.6, 0), at(22, 50.5, -5.6, 9)]
+s = radar.stops(t); assert [(x["port"], x["to"] - x["from"]) for x in s] == [(None, 3 * H), ("Swansea, United Kingdom", 12 * H)], s
+
+# a flight: the look-up is believed only if it left from where it was seen to leave
+def track(la, lo): return [[1000, la, lo, 0, True], [1060, la + .05, lo, 1500, False], [1600, la + .4, lo + .1, 9000, False]]
+radar._track, radar.TRAILS = (lambda h: track(51.47, -0.46)), {}
+ny = {"number": "BA117", "icao": "BAW117", "airline": "BA", "from": {"at": [51.47, -0.46]}, "to": {"at": [40.64, -73.78]}}
+radar.route = lambda cs: ny
+f = radar.flight("a1", "BAW117", (52, -1.5), 2000); assert f["to"] and f["sure"] and f["off"] == 1060 and f["left"] > 2800 and f["done"] < 5 and f["top"] == 9000, f
+radar._track = lambda h: track(53.35, -2.27)
+f = radar.flight("a2", "BAW117", (52, -1.5), 2000); assert f["to"] is None and f["number"] is None and f["from"]["code"] == "MAN", f
+radar._aircraft = lambda h: {"type": "New jet", "reg": "G-NEW", "owner": "X", "country": "UK"}
+assert radar.aircraft("abc123")["built"] == "", "the address moved to another aircraft"
+
+assert [radar._model(*x) for x in (("Boeing", "BOEING 737-8200"), ("Airbus", "A330 302"), ("", "Thing"), (None, None))] == ["Boeing 737-8200", "Airbus A330 302", "Thing", ""]
+
+# told once: a plane that lands, a plane that drops out of hearing low down, a boat that stops, and nothing for one odd report
+radar.WATCH = tempfile.mkdtemp() + "/w.json"; now = 10_000
+for bad in (("plane", "../x"), ("ship", "12"), ("car", "abc123")):
+    try: radar.watch(*bad, "x"); raise SystemExit("watched " + str(bad))
+    except ValueError: pass
+P = {"hex": "abc123", "lat": 51.47, "lon": -0.46, "alt_baro": 2000}
+radar._ask = lambda what, x: (radar_says, "test")
+radar.watch("plane", "abc123", "BA1", now); radar_says = [P]; assert radar.check_watches(now) == []
+radar_says = [{**P, "alt_baro": "ground"}]; assert radar.check_watches(now + 60) == [("BA1 has landed", "At London Heathrow Airport.")] and radar.watches() == []
+radar.watch("plane", "abc123", "GNEW", now); radar_says = [P]; radar.check_watches(now); radar_says = []
+assert radar.check_watches(now + 60) == [] and radar.check_watches(now + 600)[0][0] == "GNEW has landed"
+def sea(k): radar._get = lambda *a, **b: json.dumps({**F, "properties": {**F["properties"], "sog": k, "seen": datetime.datetime.fromtimestamp(clock, datetime.UTC).isoformat()}, "geometry": {"type": "Point", "coordinates": [-3.95, 51.62]}}).encode()
+import datetime
+clock = 20_000; radar.watch("ship", "232001234", "SEVERN SEA", clock); told = []
+for k in (9, 9, 0, 9, 0, 0, 0):
+    sea(k); told += radar.check_watches(clock); clock += 300
+assert told == [("SEVERN SEA has stopped", "At Swansea, United Kingdom.")] and radar.watches() == [], told
+for i in range(10): radar.watch("plane", f"{i:06x}", "x", now)
+try: radar.watch("plane", "ffffff", "x", now); raise SystemExit("eleven")
+except ValueError: pass
+assert len(radar.check_watches(now + 3 * 86400)) == 10 and radar.watches() == []
+
+# who is who: the list first, then how British services call themselves, and only from a British address
+d = sqlite3.connect(radar.BOOK); d.executescript("""CREATE TABLE role (hex TEXT, role TEXT, who TEXT); CREATE TABLE copters (type TEXT); INSERT INTO role VALUES ('40499a','police','National Police Air Service'),('ae0001','military','USAF'); INSERT INTO copters VALUES ('EC35');
+CREATE TABLE towns (name TEXT, country TEXT, lat REAL, lon REAL, people INTEGER); INSERT INTO towns VALUES ('Ledbury','United Kingdom',52.036,-2.426,8862),('Hereford','United Kingdom',52.057,-2.715,60415)"""); d.commit(); d.close(); radar._lists["mtime"] = None
+assert [radar.job(*x)[0] for x in (("40499a", ""), ("407777", "UKP12"), ("407777", "HLE06"), ("407777", "SRG851E"), ("a00001", "HLE06"), ("407777", "BAW12"), ("43c000", "", True))] == ["police", "police", "ambulance", "rescue", "", "", "military"]
+assert radar.everywhere("police", (-33.9, 151.2)) == [], "Britain's police, asked for from Sydney"
+h = radar.row({"hex": "40499a", "lat": 1, "lon": 2, "t": "EC35", "alt_baro": 900}); assert h[12] == 2 and h[14] == "police", "a helicopter by its type though it does not say so"
+assert [radar.duty(*x) for x in ((35, "HMS ARCHER"), (31, "HMS JUSTICE"), (0, "BRITISH WARSHIP"), (51, "VOS VICTORY"), (51, "RNLI LIFEBOAT 17-28"), (55, "HIRTA"), (70, "WILSON"))] == ["military", "", "military", "", "rescue", "police", ""]
+assert radar.where((52.04, -2.43)) == "Over Ledbury" and radar.where((52.12, -2.43)) == "6 miles north of Ledbury" and radar.where((40, -40)) == ""
+assert radar.does(["", "", "", "B52", 0, 0, 0, 0, 0, 0, "", 5, 1]) == "Bomber" and radar.does(["", "", "", "ZZZZ", 0, 0, 0, 0, 0, 0, "", 0, 2]) == "Helicopter"
+
+# the airport directory: live, in the United States, named in its own title, and playable elsewhere
+A = lambda v, c, i, t, live=True: '{"is_live":' + str(live).lower() + f',"video_id":"{v}","airport":{{"city":"{t}","country":"{c}","iata_code":"{i}","icao_code":"K{i}","latitude":"1.5","longitude":"2.5","name":"N"}},"channel":{{"title":"Ch"}},"latest_stat_history":null}}'
+page = "x" + ",".join([A("a" * 11, "United States", "LAX", "Los Angeles"), A("b" * 11, "United Kingdom", "LHR", "London"), A("c" * 11, "United States", "OBE", "Okeechobee"), A("d" * 11, "United States", "SEA", "Seattle", False), A("e" * 11, "United States", "PHX", "Phoenix"), A("f" * 11, "United States", "MIA", "Miami")])
+radar.AIR_KEPT = tempfile.mkdtemp() + "/a.json"; radar._get = lambda url, **k: page.replace('"', "&quot;").encode()
+radar._title = {"a" * 11: "LAX live with ATC!", "c" * 11: "KOBE airport", "e" * 11: "Phoenix spotting", "f" * 11: None}.get
+got = radar.towers(); assert [x["iata"] for x in got["atc"]] == ["LAX"] and [x["iata"] for x in got["cameras"]] == ["PHX"], got
+
+# Warships: real names, kept where they went quiet, found by the number on the side
+import time
+radar._fleet.update(ships=[])
+d = sqlite3.connect(radar.BOOK); d.executescript("""CREATE TABLE navy (mmsi TEXT, name TEXT, hull TEXT); INSERT INTO navy VALUES ('503000021','HMAS Adelaide','L01'),('503110000','HMAS Arunta','FFH 151'),('503016200','HMS Neasham','M2712'),('230938590','Ukkopekka','');"""); d.commit(); d.close(); radar._lists["mtime"] = None
+def S(mmsi, name, type_, days, sog=0.1, at=(-33.86, 151.22), length=100):
+    seen = radar.datetime.datetime.fromtimestamp(time.time() - days * 86400, radar.datetime.UTC).isoformat()
+    return {"properties": {"mmsi": mmsi, "name": name, "type": type_, "sog": sog, "seen": seen, "length": length}, "geometry": {"coordinates": [at[1], at[0]]}}
+assert radar.boat(S(503110000, "AUSTRALIAN WARSHIP", None, 11))[1:3] == ["HMAS Arunta (FFH 151)", "Navy or military"] and radar.boat(S(503110000, "AUSTRALIAN WARSHIP", None, 11))[11] == "military"
+assert radar.boat(S(503000021, "ADELAIDE", 35, 1))[1] == "HMAS Adelaide (L01)" and radar.boat(S(503016200, "WINDARI", 37, 1))[1] == "WINDARI", "sold, and renamed"
+assert radar.boat(S(230938590, "UKKOPEKKA", 60, 0))[11] == "", "a museum's now"
+radar._meet([radar.boat(x) for x in (S(503110000, "", None, 11), S(503000021, "AUSTRALIAN WARSHIP", 35, 12), S(503000022, "FAST ONE", 35, 5, 18), S(503000023, "GONE", 35, 40), S(503000024, "SALTY SABRINA", 35, 1, length=8))])
+assert [b[1] for b in radar._fleet["ships"]] == ["HMAS Arunta (FFH 151)", "HMAS Adelaide (L01)"], radar._fleet["ships"]
+radar._meet([radar.boat(S(503110000, "", None, 13))]); assert time.time() - radar._fleet["ships"][0][10] < 11.1 * 86400, "older news does not replace newer"
+radar._boats.clear(); radar._sea_ask = lambda q: {"features": [S(503000021, "AUSTRALIAN WARSHIP", 35, 0)]}
+assert [b[0] for b in radar.boats(-34, 151, -33.7, 151.4)["ships"]] == ["503000021", "503110000"], "one heard now, one silent, neither twice"
+assert radar.quiet((50, -5, 51, 0), []) == []
+for q in ("L01", "l 01", "HMAS Adelaide"): assert [b[0] for b in radar.find(q)["ships"]] == ["503000021"], q
+for q in ("151", "FFH 151", "ffh151", "arunta"): assert [b[0] for b in radar.find(q)["ships"]] == ["503110000"], q
+
+# Photos: a ship of the same name a century ago is not her, and one look is enough
+assert [radar.bare(n) for n in ("FGS RHOEN A1443", "Rhön (A1443)", "A 501 HMS ALTAIR", "HMAS Arunta (FFH 151)", "GERMAN WARSHIP F224")] == ["RHOEN", "RHOEN", "ALTAIR", "ARUNTA", "F224"]
+assert [radar._of_her(t, "BRISBANE") for t in ("HMAS Brisbane (DDG 41) at Sydney 2021.jpg", "Brisbane (D 41) 1999.jpg", "Brisbane Zombie Walk 2011 - IMG03550.jpg", "HMAS Brisbane crest.jpg", "USS Chicago with HMAS Brisbane.jpg")] == [True, True, False, False, False]
+assert radar._imo(9608972) and not radar._imo(9999999) and not radar._imo(1234)
+d = sqlite3.connect(radar.BOOK); d.executescript("""CREATE TABLE shots (ship TEXT, name TEXT, iso TEXT, hull TEXT, call TEXT, mmsi TEXT, file TEXT, began TEXT, sister INTEGER);
+    INSERT INTO shots VALUES ('Q1','ARUNTA','AU','D130','','','old.jpg','',0),('Q2','ARUNTA','AU','FFH151','','','new.jpg','',0),('Q3','TYR','SE','','','','tyr1940.jpg','',0),('Q4','ARCHER','GB','','','','class.jpg','1985',1);"""); d.commit(); d.close()
+went = []
+def commons(**q):
+    went.append(q); f = q.get("titles", "")[5:]
+    return [{"title": f, "asked": [f], "src": "s", "link": "l/" + f, "by": "b", "licence": "c", "year": 1940 if "1940" in f else 2015}] if f else []
+radar._commons = commons; radar._get = lambda url, **k: b"\xff\xd8 a picture"
+P = lambda m, n, iso: radar.photo_of(m, n, {"iso": iso}, True)
+assert P("1", "HMAS Arunta (FFH 151)", "AU")["link"] == "l/new.jpg" and radar.photo("1")[0][:2] == b"\xff\xd8"
+n = len(went); assert P("1", "HMAS Arunta (FFH 151)", "AU")["link"] == "l/new.jpg" and len(went) == n, "fetched once"
+d = sqlite3.connect(radar.BOOK); d.execute("INSERT INTO shots VALUES ('Qx','','ES','F105','','','esps.jpg','2012',0)"); d.execute("INSERT INTO shots VALUES ('Qy','','FR','F273','','','fr.jpg','2012',0)"); d.commit(); d.close()
+assert [P(m, "SPANISH WARSHIP F105", i)["link"] for m, i in (("11", ""), ("12", "FR"))] == ["l/esps.jpg"] * 2, "her country from her name"
+assert P("13", "NATO WARSHIP F273", "") == {} and P("14", "NATO WARSHIP F105", "") == {}, "no country in the name, none guessed"
+assert P("15", "US GOV VESSEL F273", "FR")["link"] == "l/fr.jpg", "US is a country only before WARSHIP"
+d = sqlite3.connect(radar.BOOK); d.execute("INSERT INTO shots VALUES ('Qn','','NL','F802','','','nl.jpg','2012',0)"); d.execute("INSERT INTO shots VALUES ('Qs','','SE','K31','','','se.jpg','2012',0)"); d.commit(); d.close()
+assert [P("16", "DUTCH FRIGATE F802", "")["link"], P("17", "SE NAVY K31", "GB")["link"]] == ["l/nl.jpg", "l/se.jpg"], "every country word in _PRE"
+assert P("2", "HMAS ARUNTA", "AU") == {}, "two of that name, and she does not say which"
+assert P("3", "HMS TYR", "SE") == {}, "a photo from 1940"
+n = len(went); assert P("3", "HMS TYR", "SE") == {} and len(went) == n, "nor asked again for what there is none of"
+assert P("4", "HMS ARCHER", "GB")["sister"] is True
+assert radar.photo_kept("4")["sister"] and radar.photo_kept("3") == {} and radar.photo_kept("5") is None
+radar._files.clear(); went.clear(); radar._file("", [f"{i}.jpg" for i in range(120)]); assert len(went) == 3, "fifty to a question"
+# A plane's photo is of that plane, or says it is another
+T = radar._same_type
+assert T("VH-X4F Airbus A220-300", "Airbus A220-300") and not T(" Boeing 767-338(ER) Qantas", "Airbus A-321Neo") and not T("Boeing 747-300", "Piper Aircraft Corp PA-28-161") and not T("Boeing 737-600", "Boeing 757-200")
+assert T("Piper PA-28 Cherokee", "Piper PA-28-161") and T("Beechcraft Super King Air", "Beech King Air B200") and T("Boeing P-8 Poseidon", "Boeing P-8A Poseidon") and T("Sikorsky UH-60 Black Hawk", "Sikorsky Uh-60 Black Hawk")
+radar._files.clear(); radar.aircraft = lambda h: {"type": "Airbus A-321Neo", "reg": "VH-OGF"}
+radar._commons = lambda **q: [{"title": "VH-OGF Boeing 767.jpg", "asked": [], "src": "s", "link": "l/old", "by": "", "licence": "", "year": 2010}] if "gsrsearch" in q else [{"title": "a321neo.jpg", "asked": ["a321neo.jpg"], "src": "s", "link": "l/type", "by": "", "licence": "", "year": 2020}]
+radar._commons_ask = lambda q, site="": {"query": {"pages": {"1": {"index": 1, "title": "Airbus A321neo", "pageimage": "a321neo.jpg"}}}}
+p = radar.plane_shot("7c47bd", "A21N"); assert (p["link"], p["other"], p["src"]) == ("l/type", "Airbus A321neo", "type-airbus-a-321neo") and radar.photo(p["src"])[1] == 30, p
+# The contact goes to the three who ask for one and to nobody else, whatever the address looks like
+named = lambda u: "@" in radar._ua(u)["User-Agent"]
+assert all(map(named, (radar.SEA, "https://api.planespotters.net/pub/x", "https://t.plnspttrs.net/a.jpg", "https://commons.wikimedia.org/w/api.php", "https://upload.wikimedia.org/a.jpg", "https://en.wikipedia.org/w/api.php")))
+assert not any(map(named, ("https://opendata.adsb.fi/api", "https://api.adsb.lol/v2", "https://opensky-network.org/api", "https://api.adsbdb.com/v0", "https://hexdb.io/api", "https://notwikimedia.org/", "https://evil.example/?u=planespotters.net", "https://www.youtube.com/")))
+# A failed boat feed is said on the page, in its own place, and the boats are not called 'none'
+js = open("static/radar.js", encoding="utf-8").read()
+ships = js[js.index("function askShips()"):js.index("function askFields()")]
+assert "boatNote(" in ships and "'none'" not in ships and "may be out of date" in ships, "the boat feed failing is said"
+assert "stale" in js[js.index("function lines()"):js.index("function note(")], "the boat warning is shown by lines()"
+assert "boatNote('')" in js[js.index("b.addEventListener('click', function () { show[k]"):][:400], "switching boats off clears it"
+# A map tile: only those there are, and each asked for once
+asked = []; radar._get = lambda url, **k: asked.append(url) or b"tile"
+assert radar.tile("osm", 5, 15, 10) == radar.tile("osm", 5, 15, 10) == b"tile" and asked == ["https://tile.openstreetmap.org/5/15/10.png"]
+for bad in (("osm", 17, 0, 0), ("osm", 3, 8, 0), ("sat", 3, -1, 0), ("other", 3, 0, 0)):
+    try: radar.tile(*bad); raise SystemExit(f"gave {bad}")
+    except ValueError: pass
+# The airports lookup turns away a bad map box as the ships lookup does, and does not search for it
+import app as door
+from fastapi import HTTPException
+looked, searched = radar.airports, []; radar.airports = lambda *a: searched.append(a) or looked(*a)
+for bad in ((50, 10, 55, 0), (55, 0, 50, 10), (-91, 0, 10, 10), (0, 0, 91, 10), (0, -181, 10, 10), (0, 0, 10, 181)):
+    try: door.airports(*bad, 3); raise SystemExit("answered " + str(bad))
+    except HTTPException as x: assert (x.status_code, x.detail) == (400, "That is not a box on the map."), bad
+assert searched == [], "a bad box is not searched"
+for good, want in (((51, -1, 52, 0), ["EGLL"]), ((-90, -180, 90, 180), ["EGLL", "KJFK", "EGCC"])):
+    r = door.airports(*good, 3); got = [a[0] for a in json.loads(r.body)]
+    assert r.status_code == 200 and r.headers["cache-control"] == "private, max-age=86400" and sorted(got) == sorted(want), (good, got)
+assert searched == [(51, -1, 52, 0, 3), (-90, -180, 90, 180, 3)], searched
+radar.airports = looked
+print("ok")

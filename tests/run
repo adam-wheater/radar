@@ -1,0 +1,9 @@
+#!/bin/sh
+# Everything that needs no browser: the feeds and rules (test_radar.py), what the page and the server may do (fence.py).
+set -e
+cd "$(dirname "$0")/.."
+PY=python3; for p in /opt/radar/venv/bin/python .venv/bin/python; do [ -x "$p" ] && PY=$p; done
+"$PY" test_radar.py
+"$PY" radar-data --check
+"$PY" tests/fence.py
+if command -v node >/dev/null; then node --check static/radar.js; fi

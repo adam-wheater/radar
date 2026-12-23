@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+{% from "_ui.html" import head, nav, icon, motion, sheet %}
+<head>
+  <link rel="stylesheet" href="/static/leaflet/leaflet.css">
+  {{ head("Radar") }}
+  <link rel="stylesheet" href="/radar/static/radar.css?v={{ v }}">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Radar">
+</head>
+<body data-home="{{ home | join(',') }}" data-admin="{{ '1' if admin else '' }}">
+
+{% call nav("Radar") %}
+  <span class="status status-secondary" id="status"><span class="status-dot" id="dot"></span><span id="state">Loading</span></span>
+{% endcall %}
+
+<main class="rd-main">
+  <h1 class="visually-hidden">Planes and boats, live</h1>
+  <section class="rd-live" id="live" aria-label="Airport stream" hidden>
+    <div class="rd-player" id="player"></div>
+    <div class="rd-live-bar"><div><b id="live-name"></b><small id="live-by"></small></div><button class="btn btn-sm" type="button" id="live-stop">Stop</button></div>
+  </section>
+  <div class="rd-stage">
+    <div id="map" class="rd-map" role="application" aria-label="Map of planes and boats"></div>
+    <div class="rd-top">
+      {% if back %}<a class="rd-back" href="{{ back }}" aria-label="Back">{{ icon("back") }}</a>{% endif %}
+      <form id="find" class="rd-find" role="search">{{ icon("search") }}<input id="q" type="search" placeholder="Flight, airport or boat" aria-label="Find a flight, a registration, an airport or a boat" autocomplete="off" autocapitalize="characters" enterkeyhint="search"></form>
+      <div class="ui-chips scroll rd-row">
+        <button class="ui-chip" type="button" id="t-planes" aria-pressed="true">Planes <b class="ui-num" id="n-planes"></b></button>
+        <button class="ui-chip" type="button" id="t-ships" aria-pressed="true">Boats <b class="ui-num" id="n-ships"></b></button>
+        <button class="ui-chip" type="button" id="b-out">Who's out</button>
+        <button class="ui-chip" type="button" id="b-atc">ATC</button>
+        <button class="ui-chip" type="button" id="t-rain" aria-pressed="false">Rain</button>
+        <button class="ui-chip" type="button" id="b-filter">Filter</button>
+        <button class="ui-chip" type="button" id="here">Near me</button>
+        <button class="ui-chip" type="button" id="b-more">More</button>
+      </div>
+      <p class="rd-note" id="note" role="status" hidden></p>
+    </div>
+    <button class="rd-round" type="button" id="here2" aria-label="Near me" title="Near me">{{ icon("pin") }}</button>
+    <section class="rd-card" id="card" aria-label="What you picked" hidden>
+      <button class="rd-grip" type="button" id="grip" aria-label="Show more or less. Drag it, tap it, or use the arrow keys." aria-controls="card-in"></button>
+      <div class="rd-in" id="card-in"></div>
+    </section>
+  </div>
+
+  <div class="container-xl ui-main" id="under">
+    <div class="ui-key" id="key" aria-label="What the colours mean">
+      <span><i class="box rd-k0"></i>On the ground</span><span><i class="box rd-k1"></i>Below 10,000 ft</span><span><i class="box rd-k2"></i>To 25,000 ft</span><span><i class="box rd-k3"></i>Above</span><span><i class="box rd-k4"></i>Boat</span><span><i class="box rd-k5"></i>Police</span><span><i class="box rd-k6"></i>Air ambulance</span><span><i class="box rd-k7"></i>Coastguard and lifeboats</span><span><i class="box rd-k8"></i>Military</span>
+      {{ motion() }}
+    </div>
+    <section class="ui-sec" id="watching" aria-labelledby="watch-h" hidden>
+      <div class="ui-sec-head"><h2 id="watch-h">Will tell your phone</h2></div>
+      <div id="watch-list"></div>
+    </section>
+    <details class="ui-fold"><summary>Where this comes from</summary>
+      <p class="ui-dim small">Planes: <a href="https://adsb.fi/">adsb.fi</a> and <a href="https://www.adsb.lol/">adsb.lol</a>, heard by volunteers' receivers, so low or remote ones can be missing. Flown paths: <a href="https://opensky-network.org/">OpenSky Network</a>. Routes: <a href="https://www.adsbdb.com/">adsbdb</a> and <a href="https://hexdb.io/">hexdb.io</a>, by flight number, so now and then wrong. Boats: <a href="https://openwaters.io/ais/">Open Waters AIS</a>, with <a href="https://www.aishub.net/">AISHub</a>, aisstream.io and data under the Norwegian licence for Open Government data (NLOD) by the Norwegian Coastal Administration, delivered by BarentsWatch. Ships' particulars: <a href="https://www.wikidata.org/">Wikidata</a>. Who is police, ambulance, coastguard or military: <a href="https://github.com/sdr-enthusiasts/plane-alert-db">plane-alert-db</a> (ODbL). Towns: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Airports: <a href="https://ourairports.com/">OurAirports</a>. Airport reports: <a href="https://aviationweather.gov/">Aviation Weather Center</a>. Sea and wind: <a href="https://open-meteo.com/">Open-Meteo</a>. Rain: <a href="https://www.rainviewer.com/">RainViewer</a>. Airport streams: their owners on YouTube, found through <a href="https://airportlivestreams.com/">Airport Livestreams</a>. Not for navigation.</p>
+    </details>
+  </div>
+</main>
+
+{% call sheet("out", "Who's out") %}<div class="ui-seg" id="out-tabs" role="tablist" aria-label="Where"></div><div id="out-in"></div>{% endcall %}
+{% call sheet("atc", "Hear the tower") %}<div id="atc-in"><p class="ui-empty">Loading</p></div>{% endcall %}
+{% call sheet("more", "Radar") %}{% endcall %}
+{% call sheet("filter", "Show only these") %}
+  <div class="rd-filter" id="f-planes"><span class="ui-label">Planes</span><div class="ui-chips" role="group" aria-label="Which planes, as many as you like"></div></div>
+  <div class="rd-filter" id="f-ships"><span class="ui-label">Boats</span><div class="ui-chips" role="group" aria-label="Which boats"></div></div>
+  <div class="rd-filter" id="f-hide"><span class="ui-label">Leave out</span><div class="ui-chips" role="group" aria-label="Leave out"></div></div>
+  <div class="rd-do"><button class="btn btn-primary" type="button" id="f-done">Show on the map</button><button class="btn" type="button" id="f-clear" hidden>Clear all</button></div>
+{% endcall %}
+
+<script src="/static/leaflet/leaflet.js"></script>
+<script src="/radar/static/radar.js?v={{ v }}"></script>
+</body>
+</html>

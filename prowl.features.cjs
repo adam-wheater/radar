@@ -1,0 +1,113 @@
+// The feature map: what Radar does from where the user sits, how they get there, and what on the screen proves it worked.
+// `npm run prove` runs each one on a phone and a desktop against the small world in tests/world.py, and leaves a video and a
+// picture of each in prowl-runs/latest-prove/evidence. Touch a feature, then prove it: `npm run prove -- photo`. A new feature
+// gets an entry here in the same change. The planes and boats are painted on a canvas, so a step cannot click one: it finds
+// them by name in the search box, as people do too.
+const start = [{ goto: "/radar" }, { waitFor: "#n-planes:not(:empty)" }, { waitFor: "#n-ships:not(:empty)" }];
+const find = (what) => [...start, { fill: "#q", value: what }, { click: "#q" }, { press: "Enter" }, { waitFor: ".rd-head h2" }];
+const tab = (name) => ({ click: `.ui-seg button:has-text("${name}")` });
+
+module.exports = [
+  {
+    name: "Planes and boats are on the map with how many are in view",
+    where: "Radar, as it opens",
+    steps: start,
+    proof: [{ visible: "#map canvas" }, { count: "#t-planes[aria-pressed=true]", is: 1 }, { count: "#t-ships[aria-pressed=true]", is: 1 }, { noText: "The feed did not answer" }],
+  },
+  {
+    name: "A plane found by its registration shows its flight",
+    where: "Radar, the search box, a registration",
+    steps: find("EI-AAA"),
+    proof: [{ text: "FR101" }, { text: "Ryanair" }, { text: "STN" }, { text: "DUB" }, { text: "Boeing 737-800" }],
+  },
+  {
+    name: "A plane's card has its photo and who took it",
+    where: "Radar, a plane's card",
+    steps: [...find("EI-AAA"), { waitFor: ".rd-shot img" }],
+    proof: [{ visible: ".rd-shot img" }, { text: "P. Spotter" }, { noText: "Not this one" }],
+  },
+  {
+    name: "Where there is no photo of a plane, one of its type is shown and says so",
+    where: "Radar, the card of a plane nobody has photographed",
+    steps: [...find("G-CABC"), { waitFor: ".rd-shot img" }],
+    proof: [{ visible: ".rd-shot img" }, { text: "Not this one: another Cessna 152" }],
+  },
+  {
+    name: "A plane's aircraft tab says when it was built",
+    where: "Radar, a plane's card, Aircraft",
+    steps: [...find("EI-AAA"), { waitFor: ".rd-shot img" }, tab("Aircraft")],
+    proof: [{ text: "2015" }, { text: "CFM56-7B" }],
+  },
+  {
+    name: "Several kinds of plane can be shown at once",
+    where: "Radar, Filter, Police and Air ambulance, Show on the map",
+    steps: [...start, { click: "#b-filter" }, { click: '#f-planes button:has-text("Police")' }, { click: '#f-planes button:has-text("Air ambulance")' }, { click: "#f-done" }, { waitFor: '#n-planes:has-text("2")' }],
+    proof: [{ hidden: "#filter" }, { text: "Only police and air ambulance" }, { count: '#n-planes:has-text("2")', is: 1 }],
+  },
+  {
+    name: "Clear all brings every plane and boat back",
+    where: "Radar, Filter, a kind chosen, Clear all",
+    steps: [...start, { click: "#b-filter" }, { click: '#f-planes button:has-text("Police")' }, { click: "#f-clear" }, { click: "#f-done" }],
+    proof: [{ count: '#b-filter:text-is("Filter")', is: 1 }, { hidden: "#filter" }],
+  },
+  {
+    name: "A map with nothing of the kind chosen says so and offers the way out",
+    where: "Radar, Filter, In trouble",
+    steps: [...start, { click: "#b-filter" }, { click: '#f-planes button:has-text("In trouble")' }, { click: "#f-done" }, { waitFor: "#note button" }],
+    proof: [{ text: "No planes in trouble" }, { visible: "#note button" }],
+  },
+  {
+    name: "A warship is found by the number on her side, where she was last heard",
+    where: "Radar, the search box, P281",
+    steps: [...find("P281"), { waitFor: ".rd-shot img" }],
+    proof: [{ text: "HMS Tyne (P281)" }, { text: "Last heard" }, { text: "switch their transmitters off in harbour" }, { visible: ".rd-shot img" }],
+  },
+  {
+    name: "A warship whose name gives her country is found by her number",
+    where: "Radar, the search box, SPANISH WARSHIP F105",
+    steps: [...find("SPANISH WARSHIP F105"), { waitFor: ".rd-shot img" }],
+    proof: [{ text: "SPANISH WARSHIP F105" }, { visible: ".rd-shot img" }, { noText: "Not this one" }],
+  },
+  {
+    name: "A boat's card says how fast and where to",
+    where: "Radar, the search box, a boat's name",
+    steps: find("SEVERN TRADER"),
+    proof: [{ text: "11.2 knots" }, { text: "Avonmouth" }],
+  },
+  {
+    name: "A boat's voyage can be seen",
+    where: "Radar, a boat's card, Voyage",
+    steps: [...find("SEVERN TRADER"), tab("Voyage"), { waitFor: 'button:has-text("A week")' }],
+    proof: [{ text: "A day" }, { text: "A month" }],
+  },
+  {
+    name: "An airport's card has its weather, runways and radio",
+    where: "Radar, the search box, CWL, then Runways",
+    steps: [...find("CWL"), tab("Runways")],
+    proof: [{ text: "Cardiff Airport" }, { text: "12/30" }],
+  },
+  {
+    name: "Who's out lists the police and ambulance aircraft near the map",
+    where: "Radar, Who's out",
+    steps: [...start, { click: "#b-out" }, { waitFor: "#out-in .ui-row" }],
+    proof: [{ text: "Police in the air" }, { text: "National Police Air Service" }, { text: "Wales Air Ambulance" }],
+  },
+  {
+    name: "Military planes the world over are listed by what they do",
+    where: "Radar, Who's out, Military worldwide",
+    steps: [...start, { click: "#b-out" }, { click: '#out-tabs button:has-text("Military worldwide")' }, { waitFor: '#out-in h3:has-text("Drones")' }],
+    proof: [{ text: "Drones" }, { text: "Transports" }, { text: "Near Kaiserslautern, Germany" }],
+  },
+  {
+    name: "Rain can be laid over the map",
+    where: "Radar, Rain",
+    steps: [...start, { click: "#t-rain" }, { wait: 800 }],
+    proof: [{ count: "#t-rain[aria-pressed=true]", is: 1 }, { count: 'img.leaflet-tile[src*="/radar/rain/"]', min: 1 }],
+  },
+  {
+    name: "The phone can be told when a plane lands",
+    where: "Radar, a plane's card, Tell me when it lands",
+    steps: [...find("G-STBA"), { waitFor: ".rd-in :text('No free photo found'), .rd-shot img" }, { click: 'button:has-text("Tell me when it lands")' }, { wait: 800 }],
+    proof: [{ noText: "Tell me when it lands" }],
+  },
+];

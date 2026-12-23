@@ -1,0 +1,385 @@
+/* The shared looks, on Tabler 1.7 (dark). Colours are Tabler's tokens; every class here is prefixed ui- because Tabler owns the short
+   names. Radar's own looks are in static/radar.css. */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url(/static/fonts/inter-latin-wght-normal.woff2) format("woff2"); }
+:root { --tblr-font-sans-serif: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ui: var(--tblr-primary); --ui-soft: color-mix(in srgb, var(--tblr-primary) 16%, transparent);
+  --ui-line: color-mix(in srgb, var(--tblr-primary) 55%, var(--tblr-border-color));
+  --ui-ok: var(--tblr-green); --ui-warn: var(--tblr-yellow); --ui-bad: var(--tblr-red);
+  --ui-r: 12px; }
+body { font-feature-settings: "cv03", "cv04", "cv11"; }
+.ui-num { font-variant-numeric: tabular-nums; }
+.ui-mono { font-family: var(--tblr-font-monospace); font-size: 0.8125rem; }
+.ui-label { font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; line-height: 1rem; color: var(--tblr-secondary); }
+.ui-dim { color: var(--tblr-secondary); }
+.ui-main :focus-visible, .ui-nav :focus-visible, .ui-sheet :focus-visible { outline: 2px solid var(--ui); outline-offset: 2px; }
+
+/* ---------- the bar across the top: back, the product's name, its sections, what is on the right ---------- */
+.ui-nav { --tblr-navbar-padding-y: 0.375rem; }
+.ui-nav > .container-xl { gap: 0.5rem; justify-content: flex-start; flex-wrap: nowrap; }
+.ui-nav .navbar-brand { font-size: 1rem; padding: 0; margin: 0; }
+.ui-nav .navbar-brand small { font-weight: 400; color: var(--tblr-secondary); margin-left: 0.375rem; }
+.ui-right { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.ui-right form { margin: 0; }
+.ui-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+/* A product's own sections (Plan, Shop, Gym ...): a strip under the bar, the open one underlined in the accent. */
+.ui-sections { display: flex; gap: 0.25rem; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--tblr-border-color); background: var(--tblr-bg-surface); }
+.ui-sections > .container-xl { display: flex; gap: 0.25rem; }
+.ui-sections a { flex: none; padding: 0.625rem 0.75rem; font-size: 0.875rem; font-weight: 500; color: var(--tblr-secondary); border-bottom: 2px solid transparent; margin-bottom: -1px; text-decoration: none; white-space: nowrap; }
+.ui-sections a:hover { color: var(--tblr-body-color); }
+.ui-sections a[aria-current="page"] { color: var(--tblr-body-color); border-bottom-color: var(--ui); font-weight: 600; }
+
+/* The same strip when the sections are views of one page: <button class="ui-tab" role="tab" aria-selected="true"> */
+.ui-tab { flex: none; display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.625rem 0.75rem; margin-bottom: -1px; font-size: 0.875rem; font-weight: 500; color: var(--tblr-secondary); background: none; border: 0; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; }
+.ui-tab:hover { color: var(--tblr-body-color); }
+.ui-tab:is([aria-selected="true"], .active) { color: var(--tblr-body-color); border-bottom-color: var(--ui); font-weight: 600; }
+.ui-tab:focus-visible { outline: 2px solid var(--ui); outline-offset: -2px; }
+
+.ui-main { display: grid; gap: 1.25rem; padding-top: 1.25rem; padding-bottom: 4rem; }
+.ui-main > * { min-width: 0; }
+.ui-main .card-title { font-size: 1rem; }
+.ui-narrow { max-width: 52rem; }   /* a form or a reading page; watching pages use the full container */
+.ui-alerts { display: grid; gap: 0.5rem; }
+.ui-alerts:empty { display: none; }
+.ui-alerts .alert { margin: 0; }
+
+/* ---------- the hero: a live picture of the thing the page is about, with one sentence on top ---------- */
+.ui-hero { display: grid; gap: 1.5rem; padding: 1.5rem; border: 1px solid var(--tblr-border-color); border-radius: var(--ui-r);
+  background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--ui) 13%, transparent), transparent 60%), var(--tblr-bg-surface); }
+.ui-hero > * { min-width: 0; }
+.ui-hand-top { display: flex; align-items: center; gap: 0.75rem; }
+.ui-at { margin-left: auto; font-size: 0.75rem; color: var(--tblr-secondary); white-space: nowrap; }
+.ui-hand h1 { font-size: clamp(1.25rem, 1rem + 1.4vw, 1.875rem); font-weight: 650; letter-spacing: -0.015em; line-height: 1.2; margin: 0.375rem 0; overflow-wrap: anywhere; text-wrap: balance; }
+.ui-hand p { margin: 0; color: var(--tblr-secondary); max-width: 70ch; }
+.ui-hand p a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.ui-under { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.ui-under .btn:last-child { margin-left: auto; }
+
+/* The line: stations in order, joined by a belt. li.done is behind us, li.on is where it is now (filled, pinging,
+   its belt moving). One or more .ui-zone, each a labelled <ol>. Use it for anything that runs in stages: a tunnel,
+   a pipeline, a week, a route. */
+.ui-line { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.ui-zone { min-width: 0; }
+.ui-zone > .ui-label { display: block; margin: 0 0 0.625rem; padding-left: 0.25rem; }
+.ui-zone ol { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0; padding: 0; list-style: none; }
+.ui-zone li { position: relative; min-width: 0; }
+.ui-zone li::before { content: ""; position: absolute; top: 21px; height: 2px; left: calc(-50% + 26px); right: calc(50% + 26px); background: var(--tblr-border-color); border-radius: 1px; }
+.ui-zone:first-child li:first-child::before { display: none; }
+.ui-zone li.done::before { background: var(--ui-line); }
+.ui-zone li.on::before { background: repeating-linear-gradient(90deg, var(--ui) 0 6px, transparent 6px 12px); background-size: 12px 2px; }
+.ui-zone li.bad::before { background: repeating-linear-gradient(90deg, var(--ui-bad) 0 3px, transparent 3px 9px); }
+.ui-st { display: grid; justify-items: center; gap: 0.375rem; width: 100%; padding: 0 0.125rem; background: none; border: 0; color: var(--tblr-secondary); text-decoration: none; cursor: pointer; }
+span.ui-st { cursor: default; }   /* a station that only shows a state */
+.ui-st .ring { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--tblr-border-color); background: var(--tblr-body-bg); transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease; }
+.ui-st svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ui-st .name { font-size: 0.75rem; font-weight: 500; line-height: 1rem; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ui-st .sub { font-size: 0.6875rem; line-height: 0.875rem; color: var(--tblr-secondary); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin-top: -0.25rem; }
+.ui-st .count { position: absolute; top: -6px; right: -8px; min-width: 20px; padding: 0 5px; border-radius: 10px; font-size: 0.6875rem; font-weight: 600; line-height: 18px; text-align: center; color: var(--tblr-body-color); background: var(--tblr-bg-surface); border: 1px solid var(--tblr-border-color); }
+.ui-st:hover .ring, .ui-st[aria-pressed="true"] .ring, .ui-st[aria-current] .ring { border-color: var(--tblr-secondary); color: var(--tblr-body-color); }
+.ui-st[aria-pressed="true"] .name, .ui-st[aria-current] .name { color: var(--tblr-body-color); }
+li.done .ui-st .ring { border-color: var(--ui-line); color: var(--ui); }
+li.on .ui-st { color: var(--tblr-body-color); }
+li.on .ui-st .ring { border-color: var(--ui); background: var(--ui); color: #fff; box-shadow: 0 0 0 5px var(--ui-soft); }
+li.on .ui-st .name { font-weight: 650; }
+li.on .ui-st .ring::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--ui); opacity: 0; }
+li.bad .ui-st .ring { border-color: var(--ui-bad); color: var(--ui-bad); }
+li.ok .ui-st .ring { border-color: color-mix(in srgb, var(--ui-ok) 60%, var(--tblr-border-color)); color: var(--ui-ok); }
+/* Motion is opted into, and it has one switch for every page: a <button data-ui-motion> (ui.js) puts .ui-still on
+   the root and remembers it. A page can also still its own hero with .still (nothing is moving through it now).
+   A page's own animation starts the same way: :root:not(.ui-still) .mine { animation: ... } inside this media query. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.ui-still) .ui-hero:not(.still) li.on::before { animation: ui-belt 700ms linear infinite; }
+  :root:not(.ui-still) .ui-hero:not(.still) li.on .ui-st .ring::after { animation: ui-ping 1.8s ease-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) { [data-ui-motion] { display: none; } }
+@keyframes ui-belt { to { background-position: 12px 0; } }
+@keyframes ui-ping { 0% { opacity: 0.7; transform: scale(0.85); } 100% { opacity: 0; transform: scale(1.35); } }
+
+/* A long line. .scroll: below 992px it scrolls sideways inside the hero, never the page, and snaps to a station.
+   .wrap: on a phone it breaks into rows of four and names may take two lines. */
+@media (max-width: 991.98px) {
+  .ui-line.scroll { grid-auto-flow: column; }
+  .ui-line.scroll ol { grid-auto-columns: minmax(4.75rem, 1fr); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 0.625rem 0 0.25rem; margin: -0.625rem 0 -0.25rem; }
+  .ui-line.scroll li { scroll-snap-align: center; }
+}
+@media (max-width: 767.98px) {
+  .ui-line.wrap ol { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 0.875rem; }
+  .ui-line.wrap li:nth-child(4n + 1)::before { display: none; }
+  .ui-line.wrap .ui-st .name, .ui-line.wrap .ui-st .sub { white-space: normal; text-align: center; }
+}
+
+/* The strip under a picture that says, in words, what the lit part means. */
+.ui-read { min-height: 2.75rem; padding: 0.625rem 0.875rem; border-radius: 8px; background: color-mix(in srgb, var(--tblr-body-bg) 70%, transparent); border: 1px solid var(--tblr-border-color); font-size: 0.875rem; color: var(--tblr-secondary); }
+.ui-read b { color: var(--tblr-body-color); font-weight: 600; }
+
+/* ---------- numbers ---------- */
+.ui-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 1rem 1.5rem; }
+.ui-stat { min-width: 0; }
+.ui-stat b { display: block; font-size: 1.375rem; font-weight: 650; letter-spacing: -0.01em; line-height: 1.75rem; color: var(--tblr-body-color); overflow-wrap: anywhere; }
+.ui-stat small { display: block; font-size: 0.75rem; line-height: 1.1rem; color: var(--tblr-secondary); }
+.ui-stat.big b { font-size: clamp(2rem, 1.5rem + 2.5vw, 3.25rem); line-height: 1.05; letter-spacing: -0.03em; }
+/* A tile with a ring: how much of something holds. <div class="ui-tile"><div class="ui-ring" style="--p:72">…</div>… */
+.ui-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.75rem; }
+.ui-tiles:empty { display: none; }
+.ui-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.125rem 0.875rem; align-items: center; padding: 0.875rem 1rem; border: 1px solid var(--tblr-border-color); border-radius: var(--ui-r); background: var(--tblr-bg-surface); color: inherit; text-decoration: none; }
+a.ui-tile:hover, button.ui-tile:hover { border-color: var(--tblr-secondary); text-decoration: none; color: inherit; }
+.ui-tile > .ui-ring, .ui-tile > .ui-glyph { grid-row: span 3; }
+.ui-tile { text-align: left; width: 100%; }
+.ui-tile h3 { font-size: 0.9375rem; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-tile p { margin: 0; font-size: 0.75rem; line-height: 1.1rem; color: var(--tblr-secondary); }
+/* A tile that opens: <details class="ui-tile"><summary><span class="ui-glyph">…</span><b>Mon 23 Nov <i>Today</i></b><span>what</span>
+   <small>a quiet line</small><span class="end"><b>1,980 <small>kcal</small></b><small>201 g protein</small></span></summary>…</details>.
+   `on` is here / now, `done` is behind. In .ui-tiles the open one takes the whole row. The arrow sits by the name, not the far edge. */
+details.ui-tile { display: block; padding: 0; }
+details.ui-tile > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 0.875rem; align-items: center; padding: 0.75rem 1rem; border-radius: inherit; cursor: pointer; list-style: none; }
+details.ui-tile > summary::-webkit-details-marker { display: none; }
+details.ui-tile > summary:focus-visible { outline-offset: -2px; }
+details.ui-tile > summary > .ui-glyph { grid-row: 1 / span 3; }
+details.ui-tile > summary > :is(b, span, small):not(.ui-glyph, .end) { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.ui-tile > summary > b { font-size: 0.9375rem; font-weight: 600; line-height: 1.375rem; }
+details.ui-tile > summary > b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 0.625rem; border-right: 1.5px solid var(--tblr-secondary); border-bottom: 1.5px solid var(--tblr-secondary); rotate: 45deg; translate: 0 -3px; transition: rotate 140ms ease, translate 140ms ease; }
+details.ui-tile[open] > summary > b::after { rotate: -135deg; translate: 0 1px; }
+details.ui-tile > summary > b > i { margin-left: 0.375rem; font-style: normal; font-size: 0.6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ui); }
+details.ui-tile > summary > span:not(.ui-glyph, .end) { font-size: 0.8125rem; line-height: 1.25rem; }
+details.ui-tile > summary > small { font-size: 0.75rem; line-height: 1.125rem; color: var(--tblr-secondary); }
+details.ui-tile > summary > .end { grid-column: 3; grid-row: 1 / span 3; display: grid; justify-items: end; align-content: center; text-align: right; white-space: nowrap; }
+details.ui-tile > summary > .end > b { font-size: 0.9375rem; font-weight: 650; line-height: 1.375rem; }
+details.ui-tile > summary > .end small { font-size: 0.6875rem; font-weight: 400; line-height: 1rem; color: var(--tblr-secondary); }
+details.ui-tile:not([open]):hover { border-color: var(--tblr-secondary); }
+details.ui-tile.on { border-color: var(--ui-line); }
+details.ui-tile.done > summary > .ui-glyph { border-color: var(--ui-line); color: var(--ui); }
+details.ui-tile[open] > summary { border-bottom: 1px solid var(--tblr-border-color); border-radius: var(--ui-r) var(--ui-r) 0 0; }
+.ui-tiles > details.ui-tile[open] { grid-column: 1 / -1; }
+.ui-ring { --p: 0; --c: var(--ui-ok); position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; font-size: 0.8125rem; font-weight: 650;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--tblr-border-color) 0); }
+.ui-ring::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--tblr-bg-surface); }
+.ui-ring > * { position: relative; }
+.ui-ring.warn { --c: var(--ui-warn); }
+.ui-ring.accent { --c: var(--ui); }
+.ui-glyph { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--tblr-border-color); background: var(--tblr-body-bg); color: var(--tblr-secondary); }
+.ui-glyph.on { border-color: var(--ui); background: var(--ui); color: #fff; }
+/* A measured thing with a ceiling. */
+.ui-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; }
+.ui-meters .progress { height: 6px; margin-top: 0.375rem; }
+.ui-meters b { font-weight: 600; }
+
+/* Ranked bars: <div class="ui-bars"><div class="ui-bar"><span>Dave</span><b>62 GB</b><i style="--p:72"></i></div>…
+   The bar sits under the name; .ui-bars.inline puts name, bar and number on one row. .ok / .dim change the fill. */
+.ui-bars { display: grid; gap: 0.75rem; }
+.ui-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 0.75rem; align-items: baseline; width: 100%; padding: 0; text-align: left; font-size: 0.875rem; color: inherit; background: none; border: 0; text-decoration: none; }
+button.ui-bar, a.ui-bar { cursor: pointer; }
+.ui-bar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-bar > b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ui-bar > i { --p: 0; --c: var(--ui); grid-column: 1 / -1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--c) calc(var(--p) * 1%), var(--tblr-border-color) 0); }
+.ui-bar.ok > i { --c: var(--ui-ok); } .ui-bar.dim > i { --c: var(--tblr-secondary); } .ui-bar.warn > i { --c: var(--ui-warn); } .ui-bar.bad > i { --c: var(--ui-bad); }
+.ui-bars.inline { gap: 0.5rem; }
+.ui-bars.inline .ui-bar { grid-template-columns: minmax(5rem, 2fr) minmax(3rem, 3fr) auto; align-items: center; }
+.ui-bars.inline .ui-bar > i { grid-column: 2; grid-row: 1; }
+.ui-bars.inline .ui-bar > b { grid-column: 3; font-weight: 400; color: var(--tblr-secondary); }
+/* Facts in pairs: <div class="ui-kv"><div><span>Tunnel ping</span><b>6.1 ms</b></div>… Inside a .card it runs edge to edge. */
+.ui-kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); border-top: 1px solid var(--tblr-border-color); }
+.ui-kv > div { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 1.25rem; font-size: 0.8125rem; border-bottom: 1px solid var(--tblr-border-color); min-width: 0; }
+.ui-kv > div > span { color: var(--tblr-secondary); white-space: nowrap; }
+.ui-kv > div > b { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.ui-kv.boxed { border: 1px solid var(--tblr-border-color); border-radius: 8px; overflow: hidden; }
+.ui-kv.boxed > div { padding: 0.5rem 0.75rem; }
+/* What a chart's colours mean: <p class="ui-key"><span><i></i>Down</span><span><i class="dim"></i>Up</span></p> */
+.ui-key { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin: 0; font-size: 0.75rem; color: var(--tblr-secondary); }
+.ui-key i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin: 0 0.375rem 0.2em 0; vertical-align: middle; background: var(--ui); }
+.ui-key i.dim { background: var(--tblr-secondary); } .ui-key i.ok { background: var(--ui-ok); } .ui-key i.warn { background: var(--ui-warn); } .ui-key i.bad { background: var(--ui-bad); }
+.ui-key i.box { width: 10px; height: 10px; margin-bottom: 0.1em; }
+.ui-key i:is(.dash, .dot) { width: 14px; height: 0; background: none; border-top: 2px dashed var(--tblr-secondary); }
+.ui-key i.dot { border-top-style: dotted; }
+/* The small box that follows a finger over a chart. The page places it (left / top) and shows it. */
+.ui-tip { display: none; position: absolute; z-index: 2; padding: 0.375rem 0.625rem; font-size: 0.75rem; line-height: 1.1rem; white-space: nowrap; pointer-events: none; color: var(--tblr-body-color); background: var(--tblr-body-bg); border: 1px solid var(--tblr-border-color); border-radius: 8px; }
+
+/* ---------- chips: pick one of a few ---------- */
+.ui-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+/* .scroll: on a phone, one line that slides sideways. */
+@media (max-width: 40rem) { .ui-chips.scroll { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; } .ui-chips.scroll > * { flex: none; } }
+.ui-chip { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.25rem 0.625rem; border-radius: 999px; font-size: 0.8125rem; line-height: 1.25rem; color: var(--tblr-secondary); background: transparent; border: 1px solid var(--tblr-border-color); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.ui-chip:hover { border-color: var(--tblr-secondary); color: var(--tblr-secondary); text-decoration: none; }
+.ui-chip[aria-pressed="true"], .ui-chip[aria-current], .ui-chip.on, .ui-chip:has(input:checked) { color: var(--tblr-body-color); border-color: var(--ui); background: var(--ui-soft); }
+.ui-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.ui-chip:has(input:focus-visible) { outline: 2px solid var(--ui); outline-offset: 2px; }
+.ui-chip .ui-num { color: var(--tblr-secondary); font-size: 0.75rem; }
+/* The same chips when the children cannot carry a class of their own (a test pins their markup, or a form wraps
+   each): <div class="ui-chipset"><button class="on">Run</button><form><button>Rest</button></form></div> */
+.ui-chipset { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; margin: 0; }
+.ui-chipset > form { display: contents; }
+.ui-chipset > :is(a, button, label), .ui-chipset > form > button { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.25rem 0.625rem; border-radius: 999px; font-size: 0.8125rem; line-height: 1.25rem; color: var(--tblr-secondary); background: transparent; border: 1px solid var(--tblr-border-color); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.ui-chipset > :is(a, button, label):hover, .ui-chipset > form > button:hover { border-color: var(--tblr-secondary); color: var(--tblr-body-color); }
+.ui-chipset > :is(.on, [aria-pressed="true"], [aria-current], label:has(input:checked)), .ui-chipset > form > .on { color: var(--tblr-body-color); border-color: var(--ui); background: var(--ui-soft); }
+.ui-chipset > button:disabled { opacity: 0.4; cursor: default; }
+.ui-chipset svg { width: 14px; height: 14px; }
+/* Tags say what a thing is; they are not pressed. <span class="ui-tags"><span class="ui-tag">Baking</span>… */
+.ui-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.ui-tags:empty { display: none; }
+.ui-tag { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.5rem; border-radius: 4px; font-size: 0.75rem; line-height: 1.25rem; color: var(--tblr-secondary); background: var(--tblr-bg-surface-secondary, rgba(255, 255, 255, 0.05)); border: 1px solid var(--tblr-border-color); white-space: nowrap; }
+.ui-tag.pill { border-radius: 999px; padding: 0 0.625rem; }
+.ui-tag.on { color: var(--ui); border-color: var(--ui-line); background: var(--ui-soft); }
+.ui-tag.ok { color: var(--ui-ok); } .ui-tag.warn { color: var(--ui-warn); } .ui-tag.bad { color: var(--ui-bad); }
+/* A segmented strip: the same choice when it is the page's main switch (and the board's columns on a phone). */
+.ui-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.125rem; padding: 0.25rem; border-radius: 10px; background: var(--tblr-bg-surface); border: 1px solid var(--tblr-border-color); }
+.ui-seg > * { display: grid; justify-items: center; min-width: 0; padding: 0.375rem 0.25rem; border-radius: 7px; font-size: 0.8125rem; line-height: 1.25rem; color: var(--tblr-secondary); background: transparent; border: 0; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.ui-seg > *:hover { color: var(--tblr-body-color); text-decoration: none; }
+.ui-seg > [aria-selected="true"], .ui-seg > [aria-current], .ui-seg > [aria-pressed="true"] { color: var(--tblr-body-color); background: var(--tblr-body-bg); box-shadow: inset 0 0 0 1px var(--tblr-border-color); font-weight: 600; }
+.ui-seg .ui-num { font-size: 0.9375rem; font-weight: 650; color: var(--tblr-body-color); order: -1; }
+
+/* ---------- a section with a heading, and cards that open something ---------- */
+.ui-sec { display: grid; gap: 0.75rem; }
+.ui-sec-head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.ui-sec-head h2 { font-size: 1.125rem; margin: 0 0.25rem 0 0; }
+.ui-sec-head > .ui-chips, .ui-sec-head > .btn:last-child, .ui-sec-head > .ui-at { margin-left: auto; }
+.ui-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.75rem; }
+.ui-card { display: grid; gap: 0.375rem; align-content: start; width: 100%; padding: 0.75rem; text-align: left; color: inherit; border-radius: 10px; background: var(--tblr-bg-surface); border: 1px solid var(--tblr-border-color); text-decoration: none; transition: border-color 140ms ease, translate 140ms ease; }
+a.ui-card, button.ui-card { cursor: pointer; }
+a.ui-card:hover, button.ui-card:hover { border-color: var(--tblr-secondary); color: inherit; text-decoration: none; }
+@media (prefers-reduced-motion: no-preference) { a.ui-card:hover, button.ui-card:hover { translate: 0 -1px; } }
+.ui-card .top { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.ui-card .top .ui-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-card .kind { margin-left: auto; font-size: 0.6875rem; color: var(--tblr-secondary); white-space: nowrap; }
+.ui-card .t { font-size: 0.875rem; font-weight: 500; line-height: 1.25rem; overflow-wrap: anywhere; }
+.ui-card .foot { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--tblr-secondary); }
+.ui-card.on { border-color: var(--ui); box-shadow: 0 0 0 3px var(--ui-soft); }
+.ui-card.yours { border-color: color-mix(in srgb, var(--ui-warn) 60%, var(--tblr-border-color)); }
+.ui-pips { display: inline-flex; gap: 2px; flex: none; }
+.ui-pips i { width: 5px; height: 12px; border-radius: 2px; background: var(--tblr-border-color); }
+.ui-pips i.f { background: var(--tblr-body-color); }
+/* "Show 21 more": every list past five rows folds or pages. */
+.ui-more { width: 100%; padding: 0.375rem; font-size: 0.8125rem; color: var(--tblr-secondary); background: transparent; border: 1px dashed var(--tblr-border-color); border-radius: 8px; cursor: pointer; text-align: center; }
+.ui-more:hover { color: var(--tblr-body-color); border-color: var(--tblr-secondary); }
+a.ui-more { display: block; text-decoration: none; }   /* a list that grows by a link, not a fold */
+details > summary.ui-more { list-style: none; }
+details > summary.ui-more::-webkit-details-marker { display: none; }
+details[open] > summary.ui-more { margin-bottom: 0.5rem; }
+/* <details class="ui-rest"><summary class="ui-more">Show 6 more</summary>…: once open the button goes, the rest stays. */
+details.ui-rest[open] > summary { display: none; }
+
+/* ---------- lists are open, not boxed ----------
+   A list is part of the page: no panel round it and no header bar over it. A Tabler .card that holds only a heading
+   and a list (no .card-body) drops its box here and its header becomes a plain heading, so no page says so itself.
+   Things that exist (a device, a rule, a message) are rows with a hairline between. Things that happened (a row
+   with a .when) run down a rail, the hero's line turned on its side: time, a dot on the rail, what it was.
+     <div class="ui-list"><div class="ui-row"><span class="when">19:45</span><span class="what"><span class="ui-dot ok"></span>Dave <small>joined</small></span><span class="end">…</span></div>
+     <div class="ui-list"><button class="ui-row two"><span class="what">Dave<small>10.0.0.10</small></span><span class="end">2.7 GB</span></button> */
+.ui-main .card:not(:has(> .card-body)):has(.ui-list, .ui-empty) { background: none; border: 0; border-radius: 0; box-shadow: none; }
+.ui-main .card:not(:has(> .card-body)):has(.ui-list, .ui-empty) > .card-header { min-height: 0; padding: 0 0 0.75rem; border-bottom: 0; background: none; }
+.ui-main .card:not(:has(> .card-body)):has(.ui-list, .ui-empty) > .card-header .card-title { font-size: 1.125rem; }
+/* The same for a heading over ranked bars or over tiles: they are open too. */
+.ui-main .card:has(> .card-body:is(.ui-bars, .ui-tiles):last-child) { background: none; border: 0; border-radius: 0; box-shadow: none; }
+.ui-main .card:has(> .card-body:is(.ui-bars, .ui-tiles):last-child) > .card-header { min-height: 0; padding: 0 0 0.75rem; border-bottom: 0; background: none; }
+.ui-main .card:has(> .card-body:is(.ui-bars, .ui-tiles):last-child) > .card-header .card-title { font-size: 1.125rem; }
+.ui-main .card > .card-body:is(.ui-bars, .ui-tiles):last-child { padding: 0; }
+.ui-list { display: grid; }
+.ui-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: 0.25rem 0.75rem; align-items: baseline; width: 100%; padding: 0.625rem 0; text-align: left; color: inherit; background: transparent; border: 0; border-radius: 6px; text-decoration: none; }
+.ui-row + .ui-row { border-top: 1px solid color-mix(in srgb, var(--tblr-border-color) 70%, transparent); border-radius: 0; }
+.ui-row.two { grid-template-columns: minmax(0, 1fr) auto; }
+a.ui-row, button.ui-row { cursor: pointer; }
+/* The hover wash reaches past the text on both sides without moving it: a shadow takes no room. */
+a.ui-row:hover, button.ui-row:hover { --w: var(--tblr-active-bg, rgba(255, 255, 255, 0.04)); background: var(--w); box-shadow: -0.5rem 0 0 var(--w), 0.5rem 0 0 var(--w); color: inherit; text-decoration: none; }
+.ui-main .ui-row:focus-visible { outline-offset: 2px; }
+.ui-row .when { font-size: 0.8125rem; color: var(--tblr-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ui-row .what { min-width: 0; overflow-wrap: anywhere; }
+.ui-row .what small { display: block; color: var(--tblr-secondary); margin-top: 0.125rem; }
+.ui-row .end { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+/* The rail. */
+.ui-row:has(> .when) { gap: 0 0.875rem; padding: 0; align-items: start; }
+.ui-row:has(> .when) + .ui-row { border-top: 0; }
+.ui-row:has(> .when) > .when { text-align: right; line-height: 1.4286; padding-top: 0.0625rem; }
+.ui-row:has(> .when) > .what { position: relative; padding: 0 0 1rem 1.125rem; border-left: 1.5px solid var(--tblr-border-color); }
+.ui-row:has(> .when):last-child > .what { padding-bottom: 0.25rem; }
+.ui-row:has(> .when) > .what::before, .ui-row:has(> .when) > .when::before { content: ""; position: absolute; left: -5.25px; top: 0.3125rem; width: 9px; height: 9px; border-radius: 50%; background: var(--tblr-body-bg); border: 1.5px solid var(--tblr-secondary); }
+.ui-row:has(> .when) > .when::before { display: none; }
+.ui-row:has(> .when) > .what > .ui-dot:first-child { display: none; }   /* its colour moves onto the rail */
+.ui-row:has(.what > .ui-dot.ok) > :is(.what, .when)::before { background: var(--ui-ok); border-color: var(--ui-ok); }
+.ui-row:has(.what > .ui-dot.warn) > :is(.what, .when)::before { background: var(--ui-warn); border-color: var(--ui-warn); }
+.ui-row:has(.what > .ui-dot.bad) > :is(.what, .when)::before { background: var(--ui-bad); border-color: var(--ui-bad); }
+.ui-row:has(.what > .ui-dot.on) > :is(.what, .when)::before { background: var(--ui); border-color: var(--ui); }
+.ui-foot { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0 0; font-size: 0.8125rem; color: var(--tblr-secondary); }
+.ui-foot .sp { margin-left: auto; }
+.ui-foot.in { padding: 0; }   /* a pager sitting in a card header or a row, not at a list's foot */
+.ui-empty { padding: 0.25rem 0; margin: 0; color: var(--tblr-secondary); }
+/* A list inside a card that keeps its box (it has a form or a picture too) stays clear of the card's edge. */
+.card:has(> .card-body) :is(.ui-row:not(:has(> .when)), .ui-foot, .ui-empty) { padding-left: 1.25rem; padding-right: 1.25rem; }
+.card:has(> .card-body) .ui-list:has(.ui-row > .when) { padding: 0.25rem 1.25rem 0.75rem; }
+.card:has(> .card-body) a.ui-row:hover, .card:has(> .card-body) button.ui-row:hover { box-shadow: none; }
+.ui-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--tblr-secondary); flex: none; }
+.ui-dot.ok { background: var(--ui-ok); } .ui-dot.warn { background: var(--ui-warn); } .ui-dot.bad { background: var(--ui-bad); } .ui-dot.on { background: var(--ui); }
+
+
+/* A quiet fold for what is read once: <details class="ui-fold"><summary>How this works</summary><div class="ui-fold-body">… */
+.ui-fold > summary { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.25rem; font-size: 0.8125rem; font-weight: 500; color: var(--tblr-secondary); cursor: pointer; list-style: none; }
+.ui-fold > summary::-webkit-details-marker { display: none; }
+.ui-fold > summary::before { content: ""; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 140ms ease; margin-right: 0.125rem; }
+.ui-fold[open] > summary::before { transform: rotate(45deg); }
+.ui-fold > summary:hover, .ui-fold[open] > summary { color: var(--tblr-body-color); }
+.ui-fold-body { display: grid; gap: 0.75rem; padding: 0.375rem 0 0.25rem; }
+.ui-fold-body > * { min-width: 0; margin-bottom: 0; }
+
+/* What just happened, said once at the foot of the screen. ui.toast("Saved") or ui.toast("No", "err"). It is a
+   popover, so it shows over an open sheet and moves nothing. */
+.ui-toast { position: fixed; inset: auto auto calc(1.25rem + env(safe-area-inset-bottom)) 50%; translate: -50% 0; width: max-content; max-width: calc(100vw - 2rem); margin: 0; padding: 0.625rem 1rem; font-size: 0.875rem; font-weight: 500; overflow-wrap: anywhere; color: var(--tblr-body-color); background: var(--tblr-bg-surface); border: 1px solid var(--tblr-border-color); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); }
+.ui-toast.err { border-color: color-mix(in srgb, var(--ui-bad) 60%, var(--tblr-border-color)); }
+
+/* ---------- the sheet a card or row opens: <dialog class="ui-sheet" closedby="any" aria-labelledby=…> ---------- */
+.ui-sheet { width: min(42rem, calc(100vw - 1.5rem)); max-height: min(46rem, calc(100dvh - 1.5rem)); padding: 1.25rem 1.5rem 1.5rem; color: var(--tblr-body-color); background: var(--tblr-bg-surface); border: 1px solid var(--tblr-border-color); border-radius: 14px; overflow: auto; }
+.ui-sheet:modal { overscroll-behavior: contain; }
+.ui-sheet::backdrop { background: rgb(0 0 0 / 0.6); overflow: hidden; overscroll-behavior: contain; }
+.ui-sheet[open] { opacity: 1; transition: opacity 160ms ease-out, translate 160ms ease-out;
+  @starting-style { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) { translate: 0 0; @starting-style { translate: 0 12px; } }
+}
+.ui-sheet-top { display: flex; align-items: center; gap: 0.5rem; margin: 0 -0.5rem 0.5rem 0; }
+.ui-sheet-top .btn { margin-left: auto; flex: none; }
+.ui-sheet h2 { font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 1rem; overflow-wrap: anywhere; text-wrap: balance; }
+.ui-sheet-body { display: grid; gap: 1.125rem; font-size: 0.9375rem; }
+.ui-sheet-body > * { min-width: 0; }
+
+/* ---------- the primary button ----------
+   The one button a view leads with. Not the accent: blue means "live, here, now", and a flat blue slab is every admin
+   page there is. Light on dark, a pill like the stations, and it answers the hand: a halo of the accent and a lift
+   on hover, a press on tap. Markup is Tabler's: <button class="btn btn-primary">. */
+.btn.btn-primary { --tblr-btn-color: #0e1013; --tblr-btn-bg: #f1f2f4; --tblr-btn-border-color: transparent; --tblr-btn-hover-color: #0e1013; --tblr-btn-hover-bg: #fff; --tblr-btn-hover-border-color: transparent; --tblr-btn-active-color: #0e1013; --tblr-btn-active-bg: #dfe2e6; --tblr-btn-active-border-color: transparent; --tblr-btn-disabled-color: #0e1013; --tblr-btn-disabled-bg: #f1f2f4; --tblr-btn-disabled-border-color: transparent;
+  color: #0e1013; background: #f1f2f4; border-color: transparent; border-radius: 999px; font-weight: 600; padding-inline: 1.125rem;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 1px 2px rgb(0 0 0 / 0.45); transition: box-shadow 160ms ease, translate 160ms ease, scale 120ms ease, background-color 160ms ease; }
+.btn.btn-primary.btn-sm { padding-inline: 0.875rem; }
+.btn.btn-primary:is(:hover, :focus-visible) { color: #0e1013; background: #fff; box-shadow: 0 0 0 4px var(--ui-soft), 0 10px 28px -10px var(--ui); }
+.btn.btn-primary:active { background: #dfe2e6; box-shadow: 0 0 0 2px var(--ui-soft); scale: 0.98; }
+.btn.btn-primary:disabled, .btn.btn-primary.disabled { box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) { .btn.btn-primary:hover { translate: 0 -1px; } .btn.btn-primary:active { translate: 0; } }
+
+/* ---------- forms: Tabler's controls, laid out ---------- */
+.ui-form { display: grid; gap: 0.875rem; }
+.ui-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem; }
+.ui-form .form-label { margin-bottom: 0.25rem; font-size: 0.8125rem; color: var(--tblr-secondary); }
+/* One labelled control: <label class="ui-field"><span>kg</span><input class="form-control"></label> */
+.ui-field { display: grid; gap: 0.25rem; min-width: 0; margin: 0; }
+.ui-field > span { font-size: 0.8125rem; line-height: 1.125rem; color: var(--tblr-secondary); }
+.ui-field > span small { margin-left: 0.25rem; }
+.ui-field input:is([type="date"], [type="time"]) { min-height: 2.375rem; }
+.ui-inline { display: flex; gap: 0.5rem; align-items: center; }
+.ui-inline > .form-control, .ui-inline > .form-select { flex: 1; min-width: 0; }
+.ui-linkbtn { padding: 0; border: 0; background: none; color: var(--tblr-secondary); font-size: 0.8125rem; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ui-linkbtn:hover { color: var(--tblr-body-color); }
+.ui-linkbtn.bad:hover { color: var(--ui-bad); }
+
+@media (max-width: 767.98px) {
+  .ui-hero { padding: 1.125rem 1rem; gap: 1.125rem; }
+  /* Zones stack; a zone with more than six stations should wrap its own <ol> in the page's file. */
+  .ui-line { grid-auto-flow: row; gap: 1rem; }
+  .ui-zone + .ui-zone li:first-child::before { display: none; }
+  .ui-st .ring { width: 40px; height: 40px; }
+  .ui-zone li::before { top: 19px; left: calc(-50% + 23px); right: calc(50% + 23px); }
+  .ui-st .name { font-size: 0.6875rem; }
+  .ui-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ui-row .when { grid-column: 1 / -1; font-size: 0.75rem; }
+  /* On a phone the time sits on the rail above what happened, so both carry the rail. */
+  .ui-row:has(> .when) { margin-left: 5px; width: calc(100% - 5px); }
+  .ui-row:has(> .when) > .when { position: relative; text-align: left; padding: 0 0 0.125rem 1.125rem; border-left: 1.5px solid var(--tblr-border-color); }
+  .ui-row:has(> .when) > .when::before { display: block; top: 0.25rem; }
+  .ui-row:has(> .when) > .what::before { display: none; }
+  .card:has(> .card-body) :is(.ui-row:not(:has(> .when)), .ui-foot, .ui-empty) { padding-left: 1rem; padding-right: 1rem; }
+  .ui-sheet { padding: 1rem 1rem 1.25rem; }
+  .ui-right { gap: 0.375rem; }
+  .ui-sections a { padding: 0.625rem 0.625rem; }
+}

@@ -1,0 +1,40 @@
+# /etc/systemd/system/radar.service: Radar under a user of its own, on this machine alone, able to write to one folder.
+# Your own settings go in a drop-in (systemctl edit radar), so this file can be replaced by a newer one.
+[Unit]
+Description=Radar: live planes and boats on one map
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=radar
+Environment=RADAR_DATA=/var/lib/radar PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/var/lib/radar
+ExecStart=/opt/radar/venv/bin/uvicorn --app-dir /opt/radar/live app:app --host 127.0.0.1 --port 18200 --log-level warning --no-access-log
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/radar
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=1500M
+TasksMax=200
+# It has no business on a private network. Take this out if your proxy is on another machine.
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10
+
+[Install]
+WantedBy=multi-user.target

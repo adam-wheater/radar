@@ -1,0 +1,41 @@
+{# The few shared parts the page is built from. Looks: look/static/ui.css. Behaviour: look/static/ui.js. Another folder with the same
+   parts can stand in for this one (RADAR_LOOK), so Radar can wear the look of a site it is put inside. #}
+{% macro head(title) -%}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#182433">
+  <meta name="color-scheme" content="dark">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="/static/tabler.min.css?v=1.7.0">
+  <link rel="stylesheet" href="/static/ui.css?v=1">
+  <script src="/static/ui.js?v=1"></script>
+{%- endmacro %}
+{# Icons are Tabler's (MIT). #}
+{% set ICONS = {
+  "back": '<path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/>',
+  "x": '<path d="M18 6l-12 12"/><path d="M6 6l12 12"/>',
+  "search": '<path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/>',
+  "pin": '<path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0z"/>'
+} %}
+{% macro icon(name, cls="ui-icon") -%}
+<svg class="{{ cls }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ ICONS[name] | safe }}</svg>
+{%- endmacro %}
+{% macro nav(title, back="") -%}
+<header class="navbar navbar-expand sticky-top ui-nav">
+  <div class="container-xl">
+    {% if back %}<a class="btn btn-icon btn-ghost-secondary" href="{{ back }}" aria-label="Back" title="Back">{{ icon("back", "icon") }}</a>{% endif %}
+    <span class="navbar-brand">{{ title }}</span>
+    <div class="ui-right">{% if caller %}{{ caller() }}{% endif %}</div>
+  </div>
+</header>
+{%- endmacro %}
+{% macro sheet(id, title="") -%}
+<dialog class="ui-sheet" id="{{ id }}" closedby="any" aria-labelledby="{{ id }}-h">
+  <form method="dialog" class="ui-sheet-top"><div class="ui-tags" id="{{ id }}-tags"></div><button class="btn btn-icon btn-ghost-secondary" aria-label="Close" title="Close">{{ icon("x", "icon") }}</button></form>
+  <h2 id="{{ id }}-h">{{ title }}</h2>
+  <div class="ui-sheet-body" id="{{ id }}-body">{{ caller() if caller else "" }}</div>
+</dialog>
+{%- endmacro %}
+{% macro motion() -%}
+<button class="btn btn-sm btn-ghost-secondary" type="button" data-ui-motion>Pause motion</button>
+{%- endmacro %}
