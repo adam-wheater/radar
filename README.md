@@ -2,7 +2,7 @@
 
 Live planes and boats on one map, on your own server, in your browser. No accounts, no keys, nothing to pay.
 
-![Planes and boats round New York, with a flight from Chicago picked](docs/desktop.jpg)
+![Planes and boats near New York, with a flight to Dallas picked](docs/desktop.jpg)
 
 - **Planes**: where each is now, the whole flight with its route, height, speed, what the autopilot is set to, who runs it, when it was built, and a photo.
 - **Boats**: speed, where she is bound, her voyage over a day, a week or a month, the sea and wind where she is, and a photo.
