@@ -44,6 +44,15 @@ def report(request, got):
     return Response(body, media_type="application/json", headers=headers)
 
 
+def where(text):
+    """Two numbers in range from "lat,lon", or None: the ranges the lookups use."""
+    try:
+        lat, lon = [float(v) for v in text.split(",")]
+    except ValueError:
+        return None
+    return [lat, lon] if -90 <= lat <= 90 and -180 <= lon <= 180 else None
+
+
 @app.get("/")
 def front():
     return RedirectResponse("/radar")
@@ -51,7 +60,7 @@ def front():
 
 @app.get("/radar", response_class=HTMLResponse)
 def page(request: Request):
-    home = request.headers.get("x-radar-home", HOME).split(",")
+    home = where(request.headers.get("x-radar-home", "")) or where(HOME) or [51.5, -0.12]
     return HTMLResponse(pages.get_template("radar.html").render(home=home, back=BACK, admin=request.headers.get("x-radar-admin") == "1", v=V), headers={"Cache-Control": "no-store"})
 
 

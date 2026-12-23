@@ -234,4 +234,18 @@ for good, want in (((51, -1, 52, 0), ["EGLL"]), ((-90, -180, 90, 180), ["EGLL", 
     assert r.status_code == 200 and r.headers["cache-control"] == "private, max-age=86400" and sorted(got) == sorted(want), (good, got)
 assert searched == [(51, -1, 52, 0, 3), (-90, -180, 90, 180, 3)], searched
 radar.airports = looked
+# The home place: a bad header or setting is not passed to the page
+class Ask:
+    def __init__(self, home=None): self.headers = {} if home is None else {"x-radar-home": home}
+def opens(home=None):
+    r = door.page(Ask(home)); assert r.status_code == 200, home
+    return r.body.decode().split('data-home="')[1].split('"')[0]
+door.HOME = "51.1,-3.2"
+for bad in ("home", "51.5", "51.5,abc", "1,2,3", "nan,0", "inf,0", "91,0", "0,181", ""):
+    assert opens(bad) == "51.1,-3.2", bad
+for good, want in (("51.42,-3.10", "51.42,-3.1"), (" 51.42 , -3.10 ", "51.42,-3.1"), ("0,0", "0.0,0.0"), ("-90,-180", "-90.0,-180.0"), ("90,180", "90.0,180.0")):
+    assert opens(good) == want, good
+for bad in ("home", "51.5", "91,0", "0,181", "nan,0"):
+    door.HOME = bad
+    assert opens() == opens("home") == "51.5,-0.12", bad
 print("ok")
