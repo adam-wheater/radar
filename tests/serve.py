@@ -5,6 +5,7 @@ import os, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
 os.environ["RADAR_DATA"] = tempfile.mkdtemp(prefix="radar-")
+os.environ["RADAR_PELYR_KEY"] = "made-up"
 import world
 world.book(os.environ["RADAR_DATA"] + "/radar.db")
 import radar

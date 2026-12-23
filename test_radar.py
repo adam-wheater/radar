@@ -3,6 +3,7 @@ import json, os, time
 os.environ["RADAR_CONTACT"] = "somebody@example.org"
 import radar
 
+GET = radar._get
 # the contact goes to the boat network, which asks for one, and to nobody else
 sent, real = [], radar.urllib.request.urlopen
 class Nothing:
@@ -237,6 +238,33 @@ radar.airports = looked
 # The home place: a bad header or setting is not passed to the page
 class Ask:
     def __init__(self, home=None): self.headers = {} if home is None else {"x-radar-home": home}
+# the second boat feed: asked only with a key, the key to its own address and nowhere else, twice a minute at most, and it fills in for the first
+heads, radar.EAR_KEY = [], "k1"
+radar.urllib.request.urlopen = lambda q, timeout: (heads.append((q.host, q.unredirected_hdrs.get("Authorization"), q.headers.get("Authorization"))), Nothing())[1]
+for u in (radar.EAR + "vessels", radar.SEA, "https://api.pelyr.com.evil.example/v1/vessels", "https://api.pelyr.com@evil.example/v1/"): GET(u)
+assert [x[1] for x in heads] == ["Bearer k1", None, None, None] and not any(x[2] for x in heads), heads
+radar.urllib.request.urlopen = real
+stamp = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago))
+P = lambda mmsi, name, ago, fits="high": {"mmsi": mmsi, "position": {"lat": 51.4, "lon": -3.1, "sog": 5, "cog": 90, "heading": None, "nav_status": 0, "ts": stamp(ago), "plausibility": fits}, "static": {"name": name, "type": 70, "dest": "GBCDF", "length": 90, "eta": None}}
+down, ears, keep_ask, keep_get = [], [], radar._sea_ask, radar._get
+def second(url, timeout=8, most=0, data=None):
+    assert url.startswith(radar.EAR), url
+    ears.append(url); return json.dumps({"vessels": [P(232001234, "SEVERN SEA", 5), P(235000001, "ONLY HERE", 9), P(235000002, "OLD", 4000), P(235000003, "JUMPED", 5, "low")]}).encode()
+def first_feed(q):
+    if down: raise OSError("down")
+    return {"features": [{**F, "properties": {**F["properties"], "seen": stamp(600)}}]}
+def look(*box): radar._boats.clear(); return radar.boats(*box)["ships"]
+radar._get, radar._sea_ask = second, first_feed; radar._fleet["ships"] = []
+got = look(51, -4, 52, -3)
+assert {b[1] for b in got} == {"SEVERN SEA", "ONLY HERE"} and "bbox=-4.0%2C51.0%2C-3.0%2C52.0" in ears[0] and time.time() - [b for b in got if b[1] == "SEVERN SEA"][0][10] < 60, (got, ears)
+look(51, -4, 52, -3); look(48, -4, 49, -3); assert len(ears) == 1, "more than two a minute"
+down.append(1); assert {b[1] for b in look(51, -4, 52, -3)} == {"SEVERN SEA", "ONLY HERE"}, "the first feed down, and the second not used"
+radar.EAR_KEY = ""; radar._also.clear()
+try: look(51, -4, 52, -3); raise SystemExit("no error")
+except OSError: pass
+assert len(ears) == 1, "asked without a key"
+radar._sea_ask, radar._get = keep_ask, keep_get
+
 # which way a compass points, for Look up: the model's own answers at the end of 2026
 for name, at, want in (("Sydney", (-33.87, 151.2), 12.8), ("Greenwich", (51.48, 0.0), 1.2), ("New York", (40.7, -74), -12.5), ("Cape Town", (-33.9, 18.4), -26.8), ("Tokyo", (35.7, 139.7), -7.9)):
     assert abs(radar.north(*at, 2026.98) - want) < 0.5, (name, radar.north(*at, 2026.98))

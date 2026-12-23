@@ -72,6 +72,13 @@ def get(url, timeout=8, most=0, data=None):
             s, w, n, e = map(float, q["bbox"].split(","))
             hit = [b for b in hit if s <= b[3] <= n and w <= b[4] <= e]
         return J({"features": [vessel(b) for b in hit]})
+    if host == "api.pelyr.com":   # the second ear: a boat the first does not hear, one it does, and one that cannot be where it says
+        now = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago))
+        one = lambda mmsi, name, lat, lon, sog, fits="high": {"mmsi": mmsi, "position": {"lat": lat, "lon": lon, "sog": sog, "cog": 250, "heading": 250, "nav_status": 0, "ts": now(20), "plausibility": fits},
+                                                              "static": {"name": name, "type": 52, "imo": None, "callsign": "MGNT7", "dest": "GBAVO", "draught": 3.2, "eta": "12-24T09:30", "length": 24, "beam": 9}}
+        if path.endswith("/track"):
+            return J({"points": [{"lat": 51.41, "lon": -2.99 - 0.02 * i, "sog": 6.5, "ts": now(3600 * (6 - i))} for i in range(6)]})
+        return J({"vessels": [one(232000077, "CHANNEL GANNET", 51.41, -3.09, 6.5), one(232000001, "SEVERN TRADER", 51.40, -3.05, 11.2), one(232000078, "JUMPED", 51.42, -3.08, 5, "low")]})
     if host == "api.adsbdb.com":
         if "/callsign/" in path and end in ("RYR1AB", "BAW117"):
             port = lambda code: {"icao_code": code, "iata_code": "", "name": code, "municipality": "", "country_name": "", "latitude": 0, "longitude": 0}

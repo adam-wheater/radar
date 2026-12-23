@@ -35,6 +35,8 @@
   var first = layers[kept.layer] ? kept.layer : 'Night'; layers[first].addTo(map); night(first);
   L.control.layers(layers, null, { position: 'bottomright' }).addTo(map);
   map.on('baselayerchange', function (e) { night(e.name); keep({ layer: e.name }); });
+  // Pelyr asks for its name wherever its boats are seen.
+  if (document.body.dataset.second) map.attributionControl.addAttribution('AIS data from <a href="https://pelyr.com/">Pelyr (pelyr.com)</a>, Pelyr Data Licence 2.0');
   // Rain lies over the map in its own pane, so turning the map to night does not turn the rain's colours.
   map.createPane('rain').style.zIndex = 350; map.getPane('rain').style.pointerEvents = 'none';
   var rain = null;

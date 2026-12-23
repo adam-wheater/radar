@@ -1,5 +1,5 @@
 """What Radar may do, whoever wrote the change. It is often put behind a sign-in on an address that has other things on it, so the page
-may talk to /radar and nothing else, and the server may run nothing, read nothing outside its folder, and hold no key."""
+may talk to /radar and nothing else, and the server may run nothing, read nothing outside its folder, and hold no key of its own (one may come from the environment, for one address)."""
 import ast, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

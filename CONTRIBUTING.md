@@ -3,7 +3,8 @@
 Run `npm test` before you send anything. If you touch a feature, change its entry in `prowl.features.cjs` too. A new feature gets a new entry, and a
 new feed gets its answer in `tests/world.py`, the small made-up world the tests run on.
 
-- **Free, with no key.** No feed that costs money, needs an account, or has to be asked more often than its rules allow. Ask only while somebody is
+- **Free, with no key.** No feed that costs money, or has to be asked more often than its rules allow. Everything works with no account anywhere; a feed
+  that wants one may only add to that, with the runner's own key from the environment, as Pelyr does. Ask only while somebody is
   looking, keep whatever may be kept, and leave a feed alone for a while when it says no.
 - **Never a wrong picture or a guess passed off as fact.** A photo of another plane or a sister ship says so. A place a ship was last heard says when.
 - **No air traffic audio from the UK**, played or linked to a player: it is illegal to listen to there.

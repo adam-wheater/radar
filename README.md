@@ -43,6 +43,7 @@ All of them are environment variables, and all but the first can be left alone.
 | Name | What it is | If you leave it |
 |---|---|---|
 | `RADAR_CONTACT` | An email address or web page where you can be reached. Open Waters, planespotters and Wikimedia ask every program for one. It is sent to those three and nobody else | Wikimedia allows 10 questions a minute, not 200. planespotters refuses, so fewer photos. Open Waters will refuse from 1 February 2027, so no boats |
+| `RADAR_PELYR_KEY` | A key of your own for [Pelyr](https://pelyr.com/), a second boat feed. It is free for what earns no money, with an account. It goes to api.pelyr.com only, never to the page | Boats come from Open Waters alone |
 | `RADAR_DATA` | The one folder it writes to | `/var/lib/radar` |
 | `RADAR_HOME` | Where the map opens the first time, `lat,lon` | London |
 | `RADAR_BACK` | Where a back button should go | No button |
@@ -102,7 +103,7 @@ browser ──> app.py ──> radar.py ──> the feeds
 
 ## Where it comes from
 
-None of these needs a key. Each has rules, and Radar keeps to them. Please leave the limits in the code as they are.
+None of these needs a key, but for the one that says so. Each has rules, and Radar keeps to them. Please leave the limits in the code as they are.
 
 | What | Who | Kept to |
 |---|---|---|
@@ -110,6 +111,7 @@ None of these needs a key. Each has rules, and Radar keeps to them. Please leave
 | Flown paths | [OpenSky Network](https://opensky-network.org/) | Only for the plane you pick, about 100 a day |
 | Routes and owners | [adsbdb](https://www.adsbdb.com/), [hexdb.io](https://hexdb.io/) | Kept for a day |
 | Boats | [Open Waters AIS](https://openwaters.io/ais/) | 20 area questions a minute, personal use |
+| More boats, if you have a key | [Pelyr](https://pelyr.com/) | 2 questions a minute, nothing commercial, its name on the map, its data not passed on |
 | Photos | [Wikimedia Commons](https://commons.wikimedia.org/), [planespotters.net](https://www.planespotters.net/) | Credited. Wikimedia's are kept, planespotters' for no more than a day |
 | Weather and sea | [Aviation Weather Center](https://aviationweather.gov/), [Open-Meteo](https://open-meteo.com/), [RainViewer](https://www.rainviewer.com/) | Kept from 5 minutes to an hour |
 | Which way north is | [World Magnetic Model 2025](https://www.ncei.noaa.gov/products/world-magnetic-model), in `wmm.cof` | Good to the end of 2029 |

@@ -61,7 +61,7 @@ def front():
 @app.get("/radar", response_class=HTMLResponse)
 def page(request: Request):
     home = where(request.headers.get("x-radar-home", "")) or where(HOME) or [51.5, -0.12]
-    return HTMLResponse(pages.get_template("radar.html").render(home=home, back=BACK, admin=request.headers.get("x-radar-admin") == "1", v=V), headers={"Cache-Control": "no-store"})
+    return HTMLResponse(pages.get_template("radar.html").render(home=home, back=BACK, admin=request.headers.get("x-radar-admin") == "1", second=bool(radar.EAR_KEY), v=V), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/radar/static/{name}")

@@ -6,7 +6,8 @@ A photo: Wikimedia Commons and planespotters, with the photographer's name. None
 
 Boats: Open Waters (openwaters.io), an open network of volunteers' receivers and coastguards' feeds, free for personal use with no account.
 Also only while somebody is looking. aisstream.io, which everything on the web still recommends, closes on 31 December 2026,
-and AISHub wants a receiver.
+and AISHub wants a receiver. Whoever has a key of their own for Pelyr (pelyr.com, free for what earns no money) can give it in
+RADAR_PELYR_KEY: it is asked as well, for the boats the first one does not hear, and it goes to api.pelyr.com and nowhere else.
 
 Open Waters, planespotters and Wikimedia ask a program to say in its User-Agent who to write to: an address or a page. Set RADAR_CONTACT
 to yours. It goes to those three and to nobody else. Without it Wikimedia is slow, planespotters refuses, and Open Waters will from 1 February 2027.
@@ -18,6 +19,8 @@ CONTACT = re.sub(r"[^\w@.+:/ -]", "", os.environ.get("RADAR_CONTACT", ""))[:120]
 NAMED_UA = {"User-Agent": f"personal-radar/1.0 ({CONTACT})"} if CONTACT else UA
 NAMED_TO = ("openwaters.io", "planespotters.net", "plnspttrs.net", "wikimedia.org", "wikipedia.org", "wikidata.org")   # who asks for it, and nobody else is given it
 
+EAR, EAR_KEY = "https://api.pelyr.com/v1/", re.sub(r"[^\w-]", "", os.environ.get("RADAR_PELYR_KEY", ""))   # the second boat feed, if there is a key for it
+
 
 def _ua(url):
     host = urllib.parse.urlsplit(url).hostname or ""
@@ -25,7 +28,10 @@ def _ua(url):
 
 
 def _get(url, timeout=8, most=6_000_000, data=None):
-    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=_ua(url)), timeout=timeout) as r:
+    q = urllib.request.Request(url, data=data, headers=_ua(url))
+    if EAR_KEY and url.startswith(EAR):
+        q.add_unredirected_header("Authorization", "Bearer " + EAR_KEY)   # not carried along if it is sent on elsewhere
+    with urllib.request.urlopen(q, timeout=timeout) as r:
         return r.read(most)
 
 
@@ -505,14 +511,84 @@ def fit(s, w, n, e):
     return out if (out[2] - out[0]) * (out[3] - out[1]) <= AREA else [round(v, 2) for v in (s, w, n, e)]
 
 
+_ear_gate, _ear, _also, _papers = threading.Lock(), {}, {}, {}   # when each kind was last asked, what it heard by box, and what each boat says of herself
+
+
+def _second(what, path, **q):
+    """One question to the second feed. Its free plan allows two a minute of each kind, so one within 31 s is not asked."""
+    if not EAR_KEY:
+        raise OSError("no second feed")
+    with _ear_gate:
+        if time.time() < _ear.get(what, 0):
+            raise OSError("too soon")
+        _ear[what] = time.time() + 31
+    try:
+        return json.loads(_get(EAR + path + "?" + urllib.parse.urlencode(q)))
+    except (OSError, ValueError) as e:
+        _ear[what] = time.time() + 90
+        raise OSError(str(e))
+
+
+def _as_first(v):
+    """A boat of the second feed as the first one would say it. None if its place does not fit with where she was."""
+    p, s = v["position"], v.get("static") or {}
+    if p.get("plausibility") == "low":
+        return None
+    more = {k: s.get(k) for k in ("name", "type", "imo", "callsign", "draught", "beam", "length")}
+    _papers[str(v["mmsi"])] = f = {"properties": {**more, "mmsi": v["mmsi"], "destination": s.get("dest"), "eta": (s.get("eta") or "").replace("T", " "), "seen": p["ts"], **{k: p.get(k) for k in ("sog", "cog", "heading", "nav_status")}},
+                                   "geometry": {"coordinates": [p["lon"], p["lat"]]}}
+    return boat(f)
+
+
+def also(box):
+    """What the second feed heard in this box in the last half hour, from an answer up to ten minutes old; asked again when it may be."""
+    hit, now = _also.get(tuple(box)), time.time()
+    if EAR_KEY and (not hit or now - hit["at"] > 45):
+        try:
+            s, w, n, e = box
+            d = _second("box", "vessels", bbox=f"{w},{s},{e},{n}", max=1000)
+            hit = _also[tuple(box)] = {"at": now, "ships": [b for b in map(_as_first, d.get("vessels") or []) if b]}
+        except (OSError, KeyError, TypeError):
+            pass
+        for k in [k for k, v in _also.items() if now - v["at"] > 600]:
+            _also.pop(k, None)
+        while len(_papers) > 20000:
+            _papers.pop(next(iter(_papers)))
+    return [b for b in hit["ships"] if now - b[10] < 1800] if hit and now - hit["at"] < 600 else []
+
+
+def last_heard(mmsi):
+    """One boat as she is now, by whichever feed heard her last."""
+    try:
+        b = boat(json.loads(_get(f"{SEA}/{mmsi}")))
+    except (OSError, ValueError):
+        b = None
+        if not EAR_KEY:
+            raise
+    if EAR_KEY and (not b or time.time() - b[10] > 1800):
+        try:
+            c = _as_first(_second("box", f"vessels/{mmsi}"))
+            b = c if c and (not b or c[10] > b[10]) else b
+        except (OSError, KeyError, TypeError):
+            pass
+    return b
+
+
 def boats(s, w, n, e, most=1500):
     """Every boat heard in the last half hour in (at most) this box, moving ones first, and then the warships lying silent in it."""
     box = fit(s, w, n, e)
     key = tuple(box)
     hit = _boats.get(key)
     if not hit or time.time() - hit["at"] >= 20:
-        d = _sea_ask({"bbox": ",".join(map(str, box)), "max_age": "30m"})
-        got = sorted((b for b in map(boat, d.get("features") or []) if b), key=lambda b: ((b[5] or 0) <= 0.5, -b[10]))
+        try:
+            all_ = {b[0]: b for b in map(boat, _sea_ask({"bbox": ",".join(map(str, box)), "max_age": "30m"}).get("features") or []) if b}
+            more = also(box)
+        except OSError:
+            all_, more = {}, also(box)
+            if not more:
+                raise
+        all_.update({b[0]: b for b in more if b[0] not in all_ or b[10] > all_[b[0]][10] + 60})
+        got = sorted(all_.values(), key=lambda b: ((b[5] or 0) <= 0.5, -b[10]))
         for k in [k for k, v in _boats.items() if time.time() - v["at"] > 200]:
             _boats.pop(k, None)
         hit = _boats[key] = {"at": time.time(), "box": box, "ships": got[:most]}
@@ -947,7 +1023,12 @@ def out_now():
 
 
 def _ship_about(mmsi):
-    p = json.loads(_get(f"{SEA}/{mmsi}"))["properties"]
+    try:
+        p = json.loads(_get(f"{SEA}/{mmsi}"))["properties"]
+    except OSError:   # one that only the second feed hears
+        if mmsi not in _papers:
+            raise
+        p = _papers[mmsi]["properties"]
     x = p.get("particulars") or {}
     out = {"name": _text(p.get("name")), "type": p.get("type"), "iso": p.get("flag"), "imo": p.get("imo"), "call": p.get("callsign"), "flag": _text(x.get("registry") or p.get("flag")), "home": _text(x.get("home_port")), "owner": _text(x.get("owner")), "manager": _text(x.get("operator")),
            "built": x.get("year_built"), "yard": _text(x.get("yard_number")), "gross": x.get("gross_tonnage"), "dead": x.get("deadweight"), "beam": p.get("beam"), "draught": p.get("draught"),
@@ -957,13 +1038,27 @@ def _ship_about(mmsi):
 
 def ship(mmsi, days=1):
     """What a tapped boat's card adds: the whole of what is known of her, where she is bound, and where she has been."""
-    def track():
+    def first():
         since = datetime.datetime.fromtimestamp(time.time() - days * 86400, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         d = json.loads(_get(f"{SEA}/{mmsi}/track?limit=1000&from={since}", timeout=15))
         if not d.get("geometry") or d["geometry"]["type"] != "LineString":
             return []
         when, knots = d["properties"]["times"], d["properties"].get("sog") or []
         return [[round(datetime.datetime.fromisoformat(t).timestamp()), round(c[1], 5), round(c[0], 5), knots[i] if i < len(knots) else None] for i, (c, t) in enumerate(zip(d["geometry"]["coordinates"], when))]
+    def track():
+        try:
+            got = first()
+        except (OSError, ValueError, KeyError):
+            got = []
+            if not EAR_KEY:
+                raise
+        if len(got) < 2 and EAR_KEY:   # hourly, and three days back at most, on its free plan
+            try:
+                back = datetime.datetime.fromtimestamp(time.time() - min(days, 3) * 86400, datetime.UTC).strftime("%Y-%m-%dT%H:00:00Z")
+                got = [[round(datetime.datetime.fromisoformat(p["ts"]).timestamp()), round(p["lat"], 5), round(p["lon"], 5), p.get("sog")] for p in _second("track", f"vessels/{mmsi}/track", **{"from": back, "resolution": "1h"})["points"]] or got
+            except (OSError, KeyError, TypeError):
+                pass
+        return got
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         a, t = pool.submit(_keep, ("ship", mmsi), lambda: _ship_about(mmsi), 3600), pool.submit(_keep, ("shiptrack", mmsi, days), track, 120, 120)
         a, t = a.result() or {}, t.result() or []
@@ -1216,7 +1311,7 @@ def check_watches(now=None):
                     w["done"] = True
             elif now - w.get("asked", 0) >= 290:
                 w["asked"] = round(now)
-                b = boat(json.loads(_get(f"{SEA}/{w['id']}")))
+                b = last_heard(w["id"])
                 if b and b[5] is not None and now - b[10] < 3600:
                     going = b[5] > 1
                     w["same"] = w.get("same", 0) + 1 if w.get("going") == going else 1
@@ -1237,8 +1332,14 @@ def check_watches(now=None):
 
 
 def boats_named(q, near):
-    d = _sea_ask({"q": q, "around": f"{near[0]},{near[1]}"})
     own = [b for b in warships()["ships"] if len(q) > 3 and q in b[1].upper()]   # known here by a name she does not send
+    own += [b for b in {b[0]: b for v in _also.values() for b in v["ships"] if b[1].upper().startswith(q)}.values() if b[0] not in {x[0] for x in own}]
+    try:
+        d = _sea_ask({"q": q, "around": f"{near[0]},{near[1]}"})
+    except OSError:
+        if not own:
+            raise
+        d = {}
     return own + [b for b in map(boat, d.get("features") or []) if b and b[1].upper().startswith(q) and b[0] not in {x[0] for x in own}]
 
 

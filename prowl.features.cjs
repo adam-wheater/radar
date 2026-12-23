@@ -99,6 +99,12 @@ module.exports = [
     proof: [{ text: "Drones" }, { text: "Transports" }, { text: "Near Kaiserslautern, Germany" }],
   },
   {
+    name: "A boat only the second feed hears is on the map, with its credit",
+    where: "Radar with a key for Pelyr, the search box, then Voyage",
+    steps: [...find("CHANNEL GANNET"), tab("Voyage"), { waitFor: ".rd-chart" }],
+    proof: [{ text: "CHANNEL GANNET" }, { visible: ".rd-chart" }, { count: '.leaflet-control-attribution:has-text("AIS data from Pelyr (pelyr.com), Pelyr Data Licence 2.0")', is: 1 }],
+  },
+  {
     name: "When several boats have the name, you say which one",
     where: "Radar, the search box, the start of a name two boats share",
     steps: [...start, { fill: "#q", value: "SEVERN" }, { click: "#q" }, { press: "Enter" }, { waitFor: "#which-in .ui-row" }, { click: '#which-in .ui-row:has-text("SEVERN TRADER")' }, { waitFor: '.rd-head h2:has-text("SEVERN TRADER")' }],
