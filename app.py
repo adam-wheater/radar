@@ -133,6 +133,14 @@ def ships(request: Request, s: float, w: float, n: float, e: float):
         raise HTTPException(502, "The boat feed did not answer. It is asked again in a minute.")
 
 
+@app.get("/radar/race")
+def race(request: Request):
+    try:
+        return report(request, radar.race() or {"boats": []})
+    except OSError:
+        raise HTTPException(502, "The boat feed did not answer. It is asked again in a minute.")
+
+
 @app.get("/radar/airports")
 def airports(s: float, w: float, n: float, e: float, size: int = Query(3, ge=1, le=3)):
     box(s, w, n, e)
@@ -236,6 +244,7 @@ def unwatch(id_: str, request: Request):
 @app.get("/radar/_due")
 def due():
     """What has happened to what is being watched: [[title, words]]. Ask once a minute and pass them to a phone; each is said once."""
+    radar.race_watch()
     return [[str(t)[:120], str(m)[:500]] for t, m in radar.check_watches()]
 
 

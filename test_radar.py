@@ -265,6 +265,26 @@ except OSError: pass
 assert len(ears) == 1, "asked without a key"
 radar._sea_ask, radar._get = keep_ask, keep_get
 
+# a yacht race: miles left along the course, places only for those past the Heads and heard lately, a trail, and nothing outside its days
+R, keep_boats = radar.RACE, radar.boats
+assert 600 < radar.race_left((-33.845, 151.262)) < 640 and radar.race_left((-42.883, 147.337)) < 0.5, radar.race_left((-33.845, 151.262))
+way_ = [radar.race_left(p) for p in ((-33.845, 151.262), (-33.9, 151.35), (-37.5, 150.2), (-41, 149), (-43.2, 148.3), (-43.2, 147.8), (-43.0, 147.4), (-42.9, 147.35))]
+assert way_ == sorted(way_, reverse=True), way_
+gun = radar._epoch(R["start"]); water = lambda name, mmsi, la, lo, kn, at: [mmsi, name, "Sailing", la, lo, kn, 190, "", "", 20, at, ""]
+def fleet(at, *bs):
+    radar.boats = lambda *a, **k: {"ships": list(bs)}; radar._race["at"] = 0
+    return {b[1]: b for b in radar.race(at)["boats"]}
+radar._race["seen"] = {}
+early = fleet(gun - 600, water("INFOTRACK", "503003480", -33.85, 151.26, 6, gun - 610))
+assert early["InfoTrack"][0][1] == "InfoTrack" and early["InfoTrack"][6] is None and early["Alive"][0] is None
+f2 = fleet(gun + 7200, water("INFOTRACK", "503003480", -34.3, 151.2, 18, gun + 7190), water("ALIVE", "503011250", -34.1, 151.25, 15, gun + 7190), water("SHIMMER", "503026050", -33.85, 151.25, 0, gun + 7190), water("V5", "512000001", -34.2, 151.22, 16, gun + 7190))
+assert [f2[n][6] for n in ("InfoTrack", "V5", "Alive", "Shimmer")] == [1, 2, 3, None] and len(f2["InfoTrack"][7]) == 1, [f2[n][6] for n in ("InfoTrack", "V5", "Alive", "Shimmer")]
+f3 = fleet(gun + 14400, water("ALIVE", "503011250", -34.9, 151.0, 15, gun + 14390))
+assert f3["Alive"][6] == 1 and f3["InfoTrack"][6] is None and f3["InfoTrack"][0][3] == -34.3 and len(f3["Alive"][7]) == 2, "a boat gone quiet keeps no place, and stays where she was heard"
+assert radar.race(radar._epoch(R["until"]) + 1) is None and radar.race(radar._epoch(R["from"]) - 1) is None
+assert len({b[1] for b in R["boats"]}) == len(R["boats"]) == 91 and all(len(b[3]) in (0, 9) for b in R["boats"])
+radar.boats = keep_boats; radar._race.update(seen=None, at=0, said=None)
+
 # which way a compass points, for Look up: the model's own answers at the end of 2026
 for name, at, want in (("Sydney", (-33.87, 151.2), 12.8), ("Greenwich", (51.48, 0.0), 1.2), ("New York", (40.7, -74), -12.5), ("Cape Town", (-33.9, 18.4), -26.8), ("Tokyo", (35.7, 139.7), -7.9)):
     assert abs(radar.north(*at, 2026.98) - want) < 0.5, (name, radar.north(*at, 2026.98))

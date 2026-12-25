@@ -123,6 +123,18 @@ module.exports = [
     proof: [{ visible: "#sky-pen" }, { count: '#sky-say:has-text("lower down")', is: 1 }, { hidden: "#sky-pick" }],
   },
   {
+    name: "A yacht race has its own map, with the boats in order",
+    where: "Radar, Hobart race, then a boat",
+    steps: [...start, { click: "#b-race" }, { waitFor: "#race-in .ui-row" }, { click: '#race-in .ui-row:has-text("InfoTrack")' }, { waitFor: '.rd-head h2:has-text("InfoTrack")' }],
+    proof: [{ hidden: "#race" }, { count: "#b-race[aria-pressed=true]", is: 1 }, { text: "1st of those heard" }, { text: "Juan-K 100" }],
+  },
+  {
+    name: "Every boat comes back when you leave the race",
+    where: "Radar, Hobart race, Every boat again",
+    steps: [...start, { click: "#b-race" }, { waitFor: "#race-in .ui-row" }, { click: '#race-in button:has-text("Every boat again")' }, { wait: 800 }],
+    proof: [{ hidden: "#race" }, { count: "#b-race[aria-pressed=false]", is: 1 }],
+  },
+  {
     name: "Rain can be laid over the map",
     where: "Radar, Rain",
     steps: [...start, { click: "#t-rain" }, { wait: 800 }],

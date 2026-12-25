@@ -16,6 +16,9 @@ radar._fleet.update(at=time.time(), ships=[b for b in map(radar.boat, map(world.
 import app as service
 import uvicorn
 
+ago = lambda h: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - h * 3600))
+radar.RACE = {**radar.RACE, "from": ago(48), "start": ago(5), "until": ago(-48)}   # always five hours into it
+
 radar.tile = lambda layer, z, x, y: world.png((214, 222, 230, 255))
 
 

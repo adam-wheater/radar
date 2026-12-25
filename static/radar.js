@@ -81,7 +81,7 @@
     $('b-filter').textContent = !n ? 'Filter' : on.length && n < 3 && n === on.length ? 'Only ' + on.join(' and ') : n === 1 ? '1 filter' : n + ' filters'; $('b-filter').setAttribute('aria-pressed', String(!!n)); $('f-clear').hidden = !n;
   }
   function seen(k) {
-    if (!show[k]) return []; var fs = only[k].map(function (n) { return KINDS[k][n]; });
+    if (!show[k]) return []; if (k === 'ships' && racing) return racers(); var fs = only[k].map(function (n) { return KINDS[k][n]; });
     return (k === 'planes' ? planes : ships).filter(function (x) { return chosen && chosen.id === x[0] || (!fs.length || fs.some(function (f) { return f(x); })) && !(k === 'planes' ? hide.ground && x[12] & 8 : hide.still && !(x[5] > 0.5)); });
   }
   $('b-filter').addEventListener('click', function () { $('filter').showModal(); }); marks();
@@ -133,13 +133,17 @@
       else for (var i = 0; i < line.path.length - 1;) { var c = band(line.path[i + 1][2]), j = i + 1; while (j < line.path.length - 1 && band(line.path[j + 1][2]) === c) j++; strokes(line.path.slice(i, j + 1), c, 3); i = j; }   // the colour of the height it was at
       if (chosen && chosen.plane && line.path.length) strokes([line.path[line.path.length - 1], dead(chosen.plane)], tint(chosen.plane), 3);
     }
+    if (racing) { strokes(race.course.slice(1), 'rgba(255,255,255,.35)', 1.5, [3, 7]); race.boats.forEach(function (b) { if (b[0]) strokes(b[7].concat([[b[0][3], b[0][4]]]), 'rgba(244,114,182,.5)', 1.5); }); }
     seen('ships').slice().sort(plainFirst(11)).forEach(function (s) {
       var on = chosen && chosen.id === s[0];
+      if (crew[s[0]]) { ctx.globalAlpha = silent(s) && !on ? 0.45 : 1; mark(BOAT, [s[3], s[4]], s[5] > 0.5 ? s[6] : 0, k * (s[5] > 0.5 ? 1 : 0.7), '#f472b6', on); ctx.globalAlpha = 1; return; }
       if (ROLE[s[11]]) { var hull = z >= 13 && /\(([^)]+)\)$/.exec(s[1]); if (hull) { var at = xy([s[3], s[4]]); at.x += 30; label(at, hull[1].replace(/^[A-Z]{3,} /, ''), on); } ctx.globalAlpha = silent(s) && !on ? 0.55 : 1; badge([s[3], s[4]], s[11], s[5] > 0.5 || on ? 12 * k : 9 * k, on); return mark(BOAT, [s[3], s[4]], s[5] > 0.5 ? s[6] : 0, k * (s[5] > 0.5 || on ? 0.75 : 0.55), '#fff'), ctx.globalAlpha = 1; }
       if (s[5] > 0.5 && s[6] != null) return mark(BOAT, [s[3], s[4]], s[6], k * (s[9] > 150 ? 1.15 : 0.9), '#2dd4bf', on);
       var p = xy([s[3], s[4]]); ctx.beginPath(); ctx.arc(p.x, p.y, 3.6 * k, 0, 7); ctx.lineWidth = 1.8; ctx.fillStyle = 'rgba(8,14,26,.7)'; ctx.fill(); ctx.strokeStyle = '#2dd4bf'; ctx.stroke();
       if (on) { ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, 7); ctx.strokeStyle = '#fff'; ctx.stroke(); }
     });
+    if (racing) { var used = [], w; ctx.font = '600 11px Inter, system-ui, sans-serif'; race.boats.forEach(function (b) {   // the leaders' names first, and none over another
+      if (!b[0] || silent(b[0]) && !(chosen && chosen.id === b[0][0])) return; var p = xy([b[0][3], b[0][4]]); p.y += 18; w = ctx.measureText(b[1]).width / 2 + 6; if (used.some(function (u) { return Math.abs(u[0] - p.x) < u[2] + w && Math.abs(u[1] - p.y) < 19; })) return; used.push([p.x, p.y, w]); label(p, b[1], chosen && chosen.id === b[0][0]); }); }
     seen('planes').slice().sort(plainFirst(14)).forEach(function (p) {
       var on = chosen && chosen.id === p[0]; if (ROLE[p[14]] && !(p[12] & 12)) { badge(dead(p), p[14], 13.5 * k, on); return mark(p[12] & 2 ? COPTER : PLANE, dead(p), p[8], k * 0.85, '#fff'); }
       mark(p[12] & 2 ? COPTER : PLANE, dead(p), p[8], k * (p[11] === 5 ? 1.25 : p[11] === 1 ? 0.75 : 1), p[12] & 4 ? '#f87171' : tint(p), on); });
@@ -190,7 +194,7 @@
   function box(b) { var out = function (n, up) { return (Math[up ? 'ceil' : 'floor'](n * 10) / 10).toFixed(1); }; return 's=' + out(Math.max(-90, b.getSouth())) + '&w=' + out(Math.max(-180, b.getWest())) + '&n=' + out(Math.min(90, b.getNorth()), 1) + '&e=' + out(Math.min(180, b.getEast()), 1); }   // outwards, so it is never empty
   var mustering = false;
   function askShips() {
-    if (document.hidden || !show.ships) return;
+    if (document.hidden || !show.ships || racing) return;
     once('ships', function () {
       var b = map.getBounds().pad(0.2);
       var want = only.ships.join(), navy = /Warships/.test(want), all = navy ? get('/radar/warships') : Promise.resolve({ ships: [] });
@@ -200,6 +204,33 @@
         short = b.contains([[d.box[0], d.box[1]], [d.box[2], d.box[3]]]) ? 'Zoom in to see boats further out.' : ''; if (navy) short = ''; count(); draw(); goOut(); }).catch(function (e) { boatNote((/Timeout|Abort|Type/.test(e.name) ? 'The connection dropped.' : e.message) + ' The boats shown are from before and may be out of date.'); });
     });
   }
+  // ---------- a yacht race, while there is one ----------
+  // One of its boats: [row or null, name, sail, type, two-handed, miles left, place, trail]
+  var race = null, racing = false, crew = {}, racePage = 0;
+  function racers() { return race.boats.filter(function (b) { return b[0]; }).map(function (b) { return b[0]; }); }
+  function nth(n) { var t = n % 100; return n + (t > 10 && t < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'); }
+  function askRace() {
+    if (document.hidden) return; once('race', function () { return get('/radar/race', 25000).then(function (d) {
+      var b = $('b-race'); race = d.boats.length ? d : null; b.hidden = !race; crew = {}; if (!race) { if (racing) raceOn(false); return; }
+      b.textContent = race.chip; race.boats.forEach(function (x) { if (x[0]) crew[x[0][0]] = x; }); if (kept.race && !racing) raceOn(true);
+      if (racing && chosen && chosen.ship && crew[chosen.id]) { chosen.ship = crew[chosen.id][0]; figures(); } if (racing) { count(); draw(); } if ($('race').open) drawRace();
+    }).catch(function (e) { if (racing) boatNote((/Timeout|Abort|Type/.test(e.name) ? 'The connection dropped.' : e.message) + ' The boats shown are from before.'); }); });
+  }
+  function raceOn(on) { racing = on; keep({ race: on }); $('b-race').setAttribute('aria-pressed', String(on)); if (on) { short = ''; boatNote(''); mapNote(''); if (!show.ships) $('t-ships').click(); } else { busy.ships = false; askShips(); } count(); draw(); }
+  function raceFit() { var out = race.boats.filter(function (b) { return b[6]; }).map(function (b) { return [b[0][3], b[0][4]]; }); if (out.length > 2) map.fitBounds(L.latLngBounds(out), { padding: [40, 90], maxZoom: 13 }); else map.setView(race.view.slice(0, 2), race.view[2]); }
+  function drawRace() {
+    var host = $('race-in'), left = race.start - Date.now() / 1000, lead = race.boats[0]; $('race').querySelector('h2').textContent = race.name; host.textContent = '';
+    host.appendChild(h('p', '', left > 0 ? 'Starts ' + day(race.start) + ' where you are, in ' + span(left) + '.' : lead[6] ? lead[1] + ' leads, with ' + num(Math.round(lead[5])) + ' nautical miles to go. ' + span(-left) + ' since the start.' : 'Started ' + span(-left) + ' ago. Nobody heard past the Heads yet.'));
+    host.appendChild(add(h('div', 'rd-do'), button(racing ? 'See them on the map' : 'Only the race on the map', function () { if (!racing) raceOn(true); $('race').close(); pick(); raceFit(); }, 'btn btn-primary'), racing ? button('Every boat again', function () { raceOn(false); $('race').close(); }, 'btn') : null));
+    host.appendChild(h('h3', 'mt-3', (left > 0 ? 'The fleet' : 'In order, by distance left') + ', ' + race.heard + ' of ' + race.boats.length + ' heard now'));
+    pages(host, race.boats, racePage, function (n) { racePage = n; drawRace(); }, function (b) {
+      var s = b[0], x = button('', function () { if (!s) return; $('race').close(); if (!racing) raceOn(true); go('ship', s); }, 'ui-row two'); x.disabled = !s;
+      return add(x, add(h('span', 'what', (b[6] ? b[6] + '. ' : '') + b[1]), h('small', '', [b[3], b[4] ? 'two aboard' : '', b[6] ? num(Math.round(b[5])) + ' nm to go' : '', !s ? 'Not heard yet' : silent(s) ? 'Last heard ' + since(s) : ''].filter(Boolean).join('. '))), h('span', 'end ui-num', !s || silent(s) ? '' : s[5] > 0.5 ? s[5].toFixed(1) + ' knots' : 'Still')); });
+    host.appendChild(add(h('p', 'ui-dim small mt-3', 'Only boats whose own transmitters can be heard, mostly from the shore, so they drop out far off the coast. The order is by distance left, not the result. '), out(race.official, 'The race\'s own tracker'), document.createTextNode(' follows them by satellite.')));
+  }
+  $('b-race').addEventListener('click', function () { if (!racing) { raceOn(true); raceFit(); } drawRace(); $('race').showModal(); });
+  setInterval(function () { if (racing || !race) askRace(); }, 20000); askRace();
+
   function askFields() {
     var z = map.getZoom(); if (z < 6) { fields = []; return; }
     once('fields', function () { var b = map.getBounds().pad(0.2); return get('/radar/airports?' + box(b) + '&size=' + (z >= 10 ? 1 : z >= 8 ? 2 : 3)).then(function (d) { fields = d.filter(function (f) { return f[1] || z >= 10; }); draw(); }).catch(function () {}); });
@@ -279,7 +310,7 @@
     } },
     ship: { Now: function () {
       var to = more && more.to, sea = more && more.sea, b = more && more.ship || {};
-      return [shot(), silent(chosen.ship) ? h('p', 'ui-dim', chosen.ship[5] > 0.5 ? 'Quiet since then, and she was under way, so she has moved on from here.' : 'Quiet since then. Navy ships switch their transmitters off in harbour, so she is most likely still here, but she could have left without it.') : null, moving(function () { var s = chosen.ship; if (silent(s)) return [['Last heard', new Date(s[10] * 1000).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })], ['Then', s[5] > 0.5 ? s[5].toFixed(1) + ' knots, ' + way(s[6]).toLowerCase() : 'Stopped'], ['From you', Math.round(miles(me || HOME, [s[3], s[4]])) + ' miles']]; return [['Speed', s[5] == null ? '' : s[5] > 0.5 ? s[5].toFixed(1) + ' knots' : 'Stopped'], ['Heading', s[5] > 0.5 ? way(s[6]) : ''], ['Status', s[7]], ['Going to', to ? to.name + ', ' + to.country : s[8]], ['Straight line to go', to && to.left ? mi(to.left) : ''], ['Crew expect', b.eta ? b.eta.replace(/^(\d\d)-(\d\d) /, '$2/$1, ') + ' UTC' : ''], ['From you', Math.round(miles(me || HOME, [s[3], s[4]])) + ' miles'], ['Heard', clock(s[10])]]; }),
+      return [shot(), silent(chosen.ship) ? h('p', 'ui-dim', chosen.ship[5] > 0.5 ? 'Quiet since then, and she was under way, so she has moved on from here.' : 'Quiet since then. Navy ships switch their transmitters off in harbour, so she is most likely still here, but she could have left without it.') : null, moving(function () { var s = chosen.ship; if (silent(s)) return [['Last heard', new Date(s[10] * 1000).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })], ['Then', s[5] > 0.5 ? s[5].toFixed(1) + ' knots, ' + way(s[6]).toLowerCase() : 'Stopped'], ['From you', Math.round(miles(me || HOME, [s[3], s[4]])) + ' miles']]; var c2 = crew[s[0]]; return [['In the race', c2 ? c2[6] ? nth(c2[6]) + ' of those heard, ' + num(Math.round(c2[5])) + ' nautical miles to go' : 'Yes' : ''], ['Sail number', c2 ? c2[2] : ''], ['Design', c2 ? c2[3] : ''], ['Speed', s[5] == null ? '' : s[5] > 0.5 ? s[5].toFixed(1) + ' knots' : 'Stopped'], ['Heading', s[5] > 0.5 ? way(s[6]) : ''], ['Status', s[7]], ['Going to', to ? to.name + ', ' + to.country : s[8]], ['Straight line to go', to && to.left ? mi(to.left) : ''], ['Crew expect', b.eta ? b.eta.replace(/^(\d\d)-(\d\d) /, '$2/$1, ') + ' UTC' : ''], ['From you', Math.round(miles(me || HOME, [s[3], s[4]])) + ' miles'], ['Heard', clock(s[10])]]; }),
         sea && Object.keys(sea).length ? h('h3', '', 'The sea there now') : null, sea && Object.keys(sea).length ? rows([['Wind', wind(sea)], ['Waves', sea.waves != null ? sea.waves.toFixed(1) + ' m' + (sea.every ? ', every ' + Math.round(sea.every) + ' s' : '') : ''], ['Water', sea.water != null ? Math.round(sea.water) + ' °C' : ''], ['Air', sea.air != null ? Math.round(sea.air) + ' °C' : '']]) : null];
     }, Voyage: function () {
       if (!more || !more.track) return [h('p', 'ui-dim', 'Loading')];
@@ -428,7 +459,7 @@
   }
   function overhead() {   // [{what, x, az, el, far, name, says, then}], the nearest first
     var out = []; if (show.planes) up.planes.forEach(function (p) { if (p[12] & 8 || !(p[6] > 0)) return; var t = towards(dead(p, up.when), p[6] * 0.3048); if (t.el < 0.7 || t.far > 90) return; var q = p.slice(); q[13] += 15; t.then = towards(dead(q, up.when), p[6] * 0.3048); t.what = 'plane'; t.x = p; t.name = p[1] || p[2] || 'Unknown plane'; t.says = num(p[6]) + ' ft, ' + reach(t.far); out.push(t); });
-    if (show.ships) up.ships.filter(function (s) { return s[5] > 0.5 || ROLE[s[11]] && !silent(s); }).map(function (s) { var t = towards([s[3], s[4]], 0); t.el = Math.max(t.el, -1.5); t.what = 'ship'; t.x = s; t.name = s[1] || 'Boat ' + s[0]; t.says = [s[2], reach(t.far)].filter(Boolean).join(', '); return t; }).filter(function (t) { return t.far < 15; }).sort(function (a, b) { return a.far - b.far; }).slice(0, 15).forEach(function (t) { out.push(t); });
+    if (show.ships) (racing ? racers().filter(function (s) { return !silent(s); }) : up.ships).filter(function (s) { return s[5] > 0.5 || ROLE[s[11]] && !silent(s); }).map(function (s) { var t = towards([s[3], s[4]], 0); t.el = Math.max(t.el, -1.5); t.what = 'ship'; t.x = s; t.name = s[1] || 'Boat ' + s[0]; t.says = [s[2], reach(t.far)].filter(Boolean).join(', '); return t; }).filter(function (t) { return t.far < 15; }).sort(function (a, b) { return a.far - b.far; }).slice(0, racing ? 40 : 15).forEach(function (t) { out.push(t); });
     return out.sort(function (a, b) { return a.far - b.far; });
   }
   function reach(m) { return (m < 9.5 ? m.toFixed(1) : num(Math.round(m))) + ' miles'; }
@@ -447,7 +478,7 @@
       if (!o.on) return; var p = o.on, on = o === mid, plane = o.what === 'plane', role = ROLE[o.x[plane ? 14 : 11]], big = plane ? Math.max(0.8, Math.min(2.2, 14 / (o.far + 4))) : 0.9, next = plane && spot(o.then.az, o.then.el), a = next ? Math.atan2(next.x - p.x, p.y - next.y) : 0;
       if (on) { sc.beginPath(); sc.arc(p.x, p.y, 13 * big + 8, 0, 7); sc.strokeStyle = '#fff'; sc.lineWidth = 2; sc.stroke(); }
       if (role) { sc.beginPath(); sc.arc(p.x, p.y, 13 * big, 0, 7); sc.fillStyle = role[0]; sc.fill(); }
-      sc.save(); sc.translate(p.x, p.y); sc.rotate(a); sc.scale(big, big); sc.lineWidth = 1.6 / big; sc.strokeStyle = 'rgba(8,14,26,.9)'; var shape = plane ? o.x[12] & 2 ? COPTER : PLANE : BOAT; sc.stroke(shape); sc.fillStyle = role ? '#fff' : plane ? tint(o.x) : '#2dd4bf'; sc.fill(shape); sc.restore();
+      sc.save(); sc.translate(p.x, p.y); sc.rotate(a); sc.scale(big, big); sc.lineWidth = 1.6 / big; sc.strokeStyle = 'rgba(8,14,26,.9)'; var shape = plane ? o.x[12] & 2 ? COPTER : PLANE : BOAT; sc.stroke(shape); sc.fillStyle = role ? '#fff' : plane ? tint(o.x) : crew[o.x[0]] ? '#f472b6' : '#2dd4bf'; sc.fill(shape); sc.restore();
     });
     function tell(o, on) {   // its name and height under it, or over it if another's are there already, or not at all
       sc.font = '600 12px Inter, system-ui, sans-serif'; var wide = Math.max(sc.measureText(o.name).width, sc.measureText(o.says).width) + 14, x = o.on.x, y = o.on.y + 24, b = null; [y, y - 82].some(function (top) { var c = [x - wide / 2, top, x + wide / 2, top + 34]; if (!on && taken.some(function (q) { return c[0] < q[2] && c[2] > q[0] && c[1] < q[3] && c[3] > q[1]; })) return false; y = top; b = c; return true; }); if (!b) return; if (!on) taken.push(b);

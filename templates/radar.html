@@ -31,6 +31,7 @@
       <div class="ui-chips scroll rd-row">
         <button class="ui-chip" type="button" id="t-planes" aria-pressed="true">Planes <b class="ui-num" id="n-planes"></b></button>
         <button class="ui-chip" type="button" id="t-ships" aria-pressed="true">Boats <b class="ui-num" id="n-ships"></b></button>
+        <button class="ui-chip rd-race" type="button" id="b-race" aria-pressed="false" hidden></button>
         <button class="ui-chip" type="button" id="b-out">Who's out</button>
         <button class="ui-chip" type="button" id="b-sky">Look up</button>
         <button class="ui-chip" type="button" id="b-atc">ATC</button>
@@ -71,6 +72,7 @@
 </section>
 
 {% call sheet("which", "Which one?") %}<div id="which-in"></div>{% endcall %}
+{% call sheet("race", "The race") %}<div id="race-in"></div>{% endcall %}
 {% call sheet("out", "Who's out") %}<div class="ui-seg" id="out-tabs" role="tablist" aria-label="Where"></div><div id="out-in"></div>{% endcall %}
 {% call sheet("atc", "Hear the tower") %}<div id="atc-in"><p class="ui-empty">Loading</p></div>{% endcall %}
 {% call sheet("more", "Radar") %}{% endcall %}

@@ -15,7 +15,9 @@ FAR = [("ae0001", "RCH451", "05-5140", "C17", 49.44, 7.60, 28000, 430, 270, 0, "
 # number, name, AIS type, lat, lon, knots, course, going to, metres, how many days ago she was heard; the Spanish warship sends no flag
 BOATS = [(232000001, "SEVERN TRADER", 70, 51.40, -3.05, 11.2, 60, "GBAVO", 120, 0), (232000002, "RNLI LIFEBOAT 13-15", 51, 51.43, -3.16, 0, 0, "", 13, 0), (235000003, "MORNING TIDE", 36, 51.455, -3.165, 0, 0, "", 11, 0),
          (232000005, "BRISTOL SPIRIT", 60, 51.45, -2.95, 7.5, 240, "CARDIFF", 45, 0), (232000006, "SEVERN PEARL", 37, 51.46, -2.93, 0, 0, "", 12, 0), (234605000, "BRITISH WARSHIP", 35, 51.446, -3.158, 0, 0, "", 80, 12),
-         (224000105, "SPANISH WARSHIP F105", 35, 51.447, -3.159, 0, 0, "", 100, 0)]
+         (224000105, "SPANISH WARSHIP F105", 35, 51.447, -3.159, 0, 0, "", 100, 0),
+         # three of the race's boats, a while after the start: two at sea and one still in the harbour
+         (503003480, "INFOTRACK", 36, -34.60, 151.10, 18.2, 200, "", 30, 0), (503011250, "ALIVE", 36, -34.30, 151.20, 14.1, 195, "", 21, 0), (503026050, "SHIMMER", 36, -33.85, 151.25, 0, 0, "", 16, 0)]
 
 
 def ac(p):

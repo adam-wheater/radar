@@ -596,6 +596,92 @@ def boats(s, w, n, e, most=1500):
     return {"box": hit["box"], "ships": hit["ships"] + quiet(hit["box"], hit["ships"])}
 
 
+# ---- a yacht race: race.json holds the fleet, each boat by its number, and the course as points from the start to the finish ----
+RACE = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "race.json"), encoding="utf-8"))
+RACE_KEPT = DATA + "race.json"
+_race, _race_gate = {"seen": None, "at": 0, "said": None}, threading.Lock()
+_epoch = lambda t: datetime.datetime.fromisoformat(t).timestamp()
+
+
+def race_left(at, r=RACE):
+    """Nautical miles left to sail from here: straight to the next corner of the course, then along it."""
+    c, (s, w, n, e) = r["course"], r["harbour"]
+    lat, lon = at
+    if s <= lat <= n and w <= lon <= e:
+        i = 1                                     # still inside the Heads
+    elif lon > c[2][1] or lat > -42.7:
+        i = 2                                     # down the coast and over the strait, to the corner of Tasmania
+    else:
+        i = 3 if lat < c[3][0] else 4             # over Storm Bay to the river, then up it
+    return round(nm(at, c[i]) + sum(nm(c[j], c[j + 1]) for j in range(i, len(c) - 1)), 1)
+
+
+def race(now=None):
+    """The race on now, or None: its boats as [row or None, name, sail, type, two-handed, miles left, place, trail]. A place is
+    only among those heard in the last hour, after the start, and past the Heads: it is by distance left, so it is nobody's official
+    result. A boat out of hearing keeps where she was last heard."""
+    now, r = now or time.time(), RACE
+    if not _epoch(r["from"]) <= now <= _epoch(r["until"]):
+        return None
+    with _race_gate:
+        if _race["said"] and now - _race["at"] < 20:
+            return _race["said"]
+        if _race["seen"] is None:
+            try:
+                with open(RACE_KEPT) as f:
+                    d = json.load(f)
+                _race["seen"] = d["seen"] if d.get("key") == r["key"] else {}
+            except (OSError, ValueError, KeyError):
+                _race["seen"] = {}
+        seen, start, plain_ = _race["seen"], _epoch(r["start"]), lambda t: re.sub(r"[^A-Z0-9]", "", t.upper())
+        try:
+            heard = boats(*r["box"], most=9999)["ships"]
+        except OSError:
+            if not seen:
+                raise
+            heard = []
+        by, named = {b[0]: b for b in heard}, {}
+        for b in heard:
+            if b[2] in ("Sailing", "Pleasure boat", ""):
+                named.setdefault(plain_(b[1]), []).append(b)
+        for name, sail, _, mmsi, _ in r["boats"]:
+            same = named.get(plain_(name), [])
+            b = by.get(mmsi) if mmsi else same[0] if len(same) == 1 else None
+            if not b or b[10] <= seen.get(sail, {"row": [0] * 11})["row"][10]:
+                continue
+            k = seen.setdefault(sail, {"row": b, "trail": []})
+            k["row"] = b
+            if b[10] >= start and (not k["trail"] or b[10] - k["trail"][-1][0] >= 240):
+                k["trail"].append([b[10], round(b[3], 4), round(b[4], 4)])
+        out, (s, w, n, e) = [], r["harbour"]
+        for name, sail, type_, _, two in r["boats"]:
+            k = seen.get(sail)
+            row, t = (k["row"], k["trail"]) if k else (None, [])
+            step = max(1, math.ceil(len(t) / 40))
+            out.append([row and [row[0], name, *row[2:]], name, sail, type_, two, race_left(row[3:5]) if row else None, None, [p[1:] for p in t[::step]]])
+        going = [b for b in out if b[0] and now >= start and now - b[0][10] < 3600 and not (s <= b[0][3] <= n and w <= b[0][4] <= e)]
+        for i, b in enumerate(sorted(going, key=lambda b: b[5])):
+            b[6] = i + 1
+        out.sort(key=lambda b: (b[6] or 999, not b[0], -(b[0][5] or 0) if b[0] and now < start else -(b[0][10] if b[0] else 0), b[1]))
+        said = {"name": r["name"], "chip": r["chip"], "start": round(start), "official": r["official"], "view": r["view"], "course": r["course"], "heard": sum(1 for b in out if b[0] and now - b[0][10] < 3600), "boats": out}
+        if heard:
+            _race.update(at=now, said=said)
+            with open(RACE_KEPT + ".new", "w") as f:
+                json.dump({"key": r["key"], "seen": seen}, f)
+            os.replace(RACE_KEPT + ".new", RACE_KEPT)
+        return said
+
+
+def race_watch():
+    """Once a minute, whether anybody is looking or not, so a trail has no holes."""
+    def go():
+        try:
+            race()
+        except (OSError, ValueError):
+            pass
+    threading.Thread(target=go, daemon=True).start()
+
+
 def bound_for(text, at=None):
     """The port a crew typed in: 'BEANR', 'GB AVO > BE ANR', 'ANTWERP'. None if it is not plainly one place."""
     t = re.sub(r"[^A-Z >/]", " ", (text or "").upper())
