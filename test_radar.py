@@ -274,7 +274,7 @@ gun = radar._epoch(R["start"]); water = lambda name, mmsi, la, lo, kn, at: [mmsi
 def fleet(at, *bs):
     radar.boats = lambda *a, **k: {"ships": list(bs)}; radar._race["at"] = 0
     return {b[1]: b for b in radar.race(at)["boats"]}
-radar._race["seen"] = {}
+radar._race["seen"] = {}; radar.RACE_KEPT = __import__("tempfile").mkdtemp() + "/race.json"   # never the live one
 early = fleet(gun - 600, water("INFOTRACK", "503003480", -33.85, 151.26, 6, gun - 610))
 assert early["InfoTrack"][0][1] == "InfoTrack" and early["InfoTrack"][6] is None and early["Alive"][0] is None
 f2 = fleet(gun + 7200, water("INFOTRACK", "503003480", -34.3, 151.2, 18, gun + 7190), water("ALIVE", "503011250", -34.1, 151.25, 15, gun + 7190), water("SHIMMER", "503026050", -33.85, 151.25, 0, gun + 7190), water("V5", "512000001", -34.2, 151.22, 16, gun + 7190))
