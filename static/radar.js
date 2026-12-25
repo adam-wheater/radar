@@ -217,7 +217,7 @@
     }).catch(function (e) { if (racing) boatNote((/Timeout|Abort|Type/.test(e.name) ? 'The connection dropped.' : e.message) + ' The boats shown are from before.'); }); });
   }
   function raceOn(on) { racing = on; keep({ race: on }); $('b-race').setAttribute('aria-pressed', String(on)); if (on) { short = ''; boatNote(''); mapNote(''); if (!show.ships) $('t-ships').click(); } else { busy.ships = false; askShips(); } count(); draw(); }
-  function raceFit() { var out = race.boats.filter(function (b) { return b[6]; }).map(function (b) { return [b[0][3], b[0][4]]; }); if (out.length > 2) map.fitBounds(L.latLngBounds(out), { padding: [40, 90], maxZoom: 13 }); else map.setView(race.view.slice(0, 2), race.view[2]); }
+  function raceFit() { var out = race.boats.filter(function (b) { return b[6]; }).map(function (b) { return [b[0][3], b[0][4]]; }); if (out.length > 2) map.fitBounds(L.latLngBounds(out), { padding: [40, 90], maxZoom: 13 }); else map.fitBounds(L.latLngBounds(racers().map(function (r) { return [r[3], r[4]]; }).filter(function (p) { return map.distance(p, race.view) < 9000; }).concat([race.view.slice(0, 2), race.course[1]])), { paddingTopLeft: [25, 130], paddingBottomRight: [25, 60], maxZoom: 14 }); }
   function drawRace() {
     var host = $('race-in'), left = race.start - Date.now() / 1000, lead = race.boats[0]; $('race').querySelector('h2').textContent = race.name; host.textContent = '';
     host.appendChild(h('p', '', left > 0 ? 'Starts ' + day(race.start) + ' where you are, in ' + span(left) + '.' : lead[6] ? lead[1] + ' leads, with ' + num(Math.round(lead[5])) + ' nautical miles to go. ' + span(-left) + ' since the start.' : 'Started ' + span(-left) + ' ago. Nobody heard past the Heads yet.'));
