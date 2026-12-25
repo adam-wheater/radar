@@ -133,17 +133,16 @@
       else for (var i = 0; i < line.path.length - 1;) { var c = band(line.path[i + 1][2]), j = i + 1; while (j < line.path.length - 1 && band(line.path[j + 1][2]) === c) j++; strokes(line.path.slice(i, j + 1), c, 3); i = j; }   // the colour of the height it was at
       if (chosen && chosen.plane && line.path.length) strokes([line.path[line.path.length - 1], dead(chosen.plane)], tint(chosen.plane), 3);
     }
-    if (racing) { strokes(race.course.slice(1), 'rgba(255,255,255,.35)', 1.5, [3, 7]); race.boats.forEach(function (b) { if (b[0]) strokes(b[7].concat([[b[0][3], b[0][4]]]), 'rgba(244,114,182,.5)', 1.5); }); }
+    if (racing) { strokes(race.course.slice(1), 'rgba(255,255,255,.35)', 1.5, [3, 7]); race.boats.forEach(function (b) { if (b[0]) { ctx.globalAlpha = 0.6; strokes(b[7].concat([[b[0][3], b[0][4]]]), b.hue, 1.5); ctx.globalAlpha = 1; } }); }
     seen('ships').slice().sort(plainFirst(11)).forEach(function (s) {
       var on = chosen && chosen.id === s[0];
-      if (crew[s[0]]) { ctx.globalAlpha = silent(s) && !on ? 0.45 : 1; mark(BOAT, [s[3], s[4]], s[5] > 0.5 ? s[6] : 0, k * (s[5] > 0.5 ? 1 : 0.7), '#f472b6', on); ctx.globalAlpha = 1; return; }
+      if (crew[s[0]]) { ctx.globalAlpha = silent(s) && !on ? 0.45 : 1; mark(BOAT, [s[3], s[4]], s[5] > 0.5 ? s[6] : 0, k * (s[5] > 0.5 ? 1.15 : 0.85), crew[s[0]].hue, on); ctx.globalAlpha = 1; return; }
       if (ROLE[s[11]]) { var hull = z >= 13 && /\(([^)]+)\)$/.exec(s[1]); if (hull) { var at = xy([s[3], s[4]]); at.x += 30; label(at, hull[1].replace(/^[A-Z]{3,} /, ''), on); } ctx.globalAlpha = silent(s) && !on ? 0.55 : 1; badge([s[3], s[4]], s[11], s[5] > 0.5 || on ? 12 * k : 9 * k, on); return mark(BOAT, [s[3], s[4]], s[5] > 0.5 ? s[6] : 0, k * (s[5] > 0.5 || on ? 0.75 : 0.55), '#fff'), ctx.globalAlpha = 1; }
       if (s[5] > 0.5 && s[6] != null) return mark(BOAT, [s[3], s[4]], s[6], k * (s[9] > 150 ? 1.15 : 0.9), '#2dd4bf', on);
       var p = xy([s[3], s[4]]); ctx.beginPath(); ctx.arc(p.x, p.y, 3.6 * k, 0, 7); ctx.lineWidth = 1.8; ctx.fillStyle = 'rgba(8,14,26,.7)'; ctx.fill(); ctx.strokeStyle = '#2dd4bf'; ctx.stroke();
       if (on) { ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, 7); ctx.strokeStyle = '#fff'; ctx.stroke(); }
     });
-    if (racing) { var used = [], w; ctx.font = '600 11px Inter, system-ui, sans-serif'; race.boats.forEach(function (b) {   // the leaders' names first, and none over another
-      if (!b[0] || silent(b[0]) && !(chosen && chosen.id === b[0][0])) return; var p = xy([b[0][3], b[0][4]]); p.y += 18; w = ctx.measureText(b[1]).width / 2 + 6; if (used.some(function (u) { return Math.abs(u[0] - p.x) < u[2] + w && Math.abs(u[1] - p.y) < 19; })) return; used.push([p.x, p.y, w]); label(p, b[1], chosen && chosen.id === b[0][0]); }); }
+    if (racing && chosen && crew[chosen.id]) { var named = xy([chosen.ship[3], chosen.ship[4]]); named.y += 28; label(named, crew[chosen.id][1], true); }   // a colour each, and the name of the one picked
     seen('planes').slice().sort(plainFirst(14)).forEach(function (p) {
       var on = chosen && chosen.id === p[0]; if (ROLE[p[14]] && !(p[12] & 12)) { badge(dead(p), p[14], 13.5 * k, on); return mark(p[12] & 2 ? COPTER : PLANE, dead(p), p[8], k * 0.85, '#fff'); }
       mark(p[12] & 2 ? COPTER : PLANE, dead(p), p[8], k * (p[11] === 5 ? 1.25 : p[11] === 1 ? 0.75 : 1), p[12] & 4 ? '#f87171' : tint(p), on); });
@@ -211,7 +210,7 @@
   function nth(n) { var t = n % 100; return n + (t > 10 && t < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'); }
   function askRace() {
     if (document.hidden) return; once('race', function () { return get('/radar/race', 25000).then(function (d) {
-      var b = $('b-race'); race = d.boats.length ? d : null; b.hidden = !race; crew = {}; if (!race) { if (racing) raceOn(false); return; }
+      var b = $('b-race'); race = d.boats.length ? d : null; d.boats.slice().sort(function (x, y) { return x[1] < y[1] ? -1 : 1; }).forEach(function (x, i) { x.hue = 'hsl(' + Math.round(i * 137.508 % 360) + ' 90% ' + [68, 56, 80][i % 3] + '%)'; }); b.hidden = !race; crew = {}; if (!race) { if (racing) raceOn(false); return; }
       b.textContent = race.chip; race.boats.forEach(function (x) { if (x[0]) crew[x[0][0]] = x; }); if (kept.race && !racing) raceOn(true);
       if (racing && chosen && chosen.ship && crew[chosen.id]) { chosen.ship = crew[chosen.id][0]; figures(); } if (racing) { count(); draw(); } if ($('race').open) drawRace();
     }).catch(function (e) { if (racing) boatNote((/Timeout|Abort|Type/.test(e.name) ? 'The connection dropped.' : e.message) + ' The boats shown are from before.'); }); });
@@ -225,7 +224,8 @@
     host.appendChild(h('h3', 'mt-3', (left > 0 ? 'The fleet' : 'In order, by distance left') + ', ' + race.heard + ' of ' + race.boats.length + ' heard now'));
     pages(host, race.boats, racePage, function (n) { racePage = n; drawRace(); }, function (b) {
       var s = b[0], x = button('', function () { if (!s) return; $('race').close(); if (!racing) raceOn(true); go('ship', s); }, 'ui-row two'); x.disabled = !s;
-      return add(x, add(h('span', 'what', (b[6] ? b[6] + '. ' : '') + b[1]), h('small', '', [b[3], b[4] ? 'two aboard' : '', b[6] ? num(Math.round(b[5])) + ' nm to go' : '', !s ? 'Not heard yet' : silent(s) ? 'Last heard ' + since(s) : ''].filter(Boolean).join('. '))), h('span', 'end ui-num', !s || silent(s) ? '' : s[5] > 0.5 ? s[5].toFixed(1) + ' knots' : 'Still')); });
+      var dot = h('i', 'rd-hue'), what = h('span', 'what'); dot.style.background = b.hue; what.append(dot, (b[6] ? b[6] + '. ' : '') + b[1]);
+      return add(x, add(what, h('small', '', [b[3], b[4] ? 'two aboard' : '', b[6] ? num(Math.round(b[5])) + ' nm to go' : '', !s ? 'Not heard yet' : silent(s) ? 'Last heard ' + since(s) : ''].filter(Boolean).join('. '))), h('span', 'end ui-num', !s || silent(s) ? '' : s[5] > 0.5 ? s[5].toFixed(1) + ' knots' : 'Still')); });
     host.appendChild(add(h('p', 'ui-dim small mt-3', 'Only boats whose own transmitters can be heard, mostly from the shore, so they drop out far off the coast. The order is by distance left, not the result. '), out(race.official, 'The race\'s own tracker'), document.createTextNode(' follows them by satellite.')));
   }
   $('b-race').addEventListener('click', function () { if (!racing) { raceOn(true); raceFit(); } drawRace(); $('race').showModal(); });
@@ -478,7 +478,7 @@
       if (!o.on) return; var p = o.on, on = o === mid, plane = o.what === 'plane', role = ROLE[o.x[plane ? 14 : 11]], big = plane ? Math.max(0.8, Math.min(2.2, 14 / (o.far + 4))) : 0.9, next = plane && spot(o.then.az, o.then.el), a = next ? Math.atan2(next.x - p.x, p.y - next.y) : 0;
       if (on) { sc.beginPath(); sc.arc(p.x, p.y, 13 * big + 8, 0, 7); sc.strokeStyle = '#fff'; sc.lineWidth = 2; sc.stroke(); }
       if (role) { sc.beginPath(); sc.arc(p.x, p.y, 13 * big, 0, 7); sc.fillStyle = role[0]; sc.fill(); }
-      sc.save(); sc.translate(p.x, p.y); sc.rotate(a); sc.scale(big, big); sc.lineWidth = 1.6 / big; sc.strokeStyle = 'rgba(8,14,26,.9)'; var shape = plane ? o.x[12] & 2 ? COPTER : PLANE : BOAT; sc.stroke(shape); sc.fillStyle = role ? '#fff' : plane ? tint(o.x) : crew[o.x[0]] ? '#f472b6' : '#2dd4bf'; sc.fill(shape); sc.restore();
+      sc.save(); sc.translate(p.x, p.y); sc.rotate(a); sc.scale(big, big); sc.lineWidth = 1.6 / big; sc.strokeStyle = 'rgba(8,14,26,.9)'; var shape = plane ? o.x[12] & 2 ? COPTER : PLANE : BOAT; sc.stroke(shape); sc.fillStyle = role ? '#fff' : plane ? tint(o.x) : crew[o.x[0]] ? crew[o.x[0]].hue : '#2dd4bf'; sc.fill(shape); sc.restore();
     });
     function tell(o, on) {   // its name and height under it, or over it if another's are there already, or not at all
       sc.font = '600 12px Inter, system-ui, sans-serif'; var wide = Math.max(sc.measureText(o.name).width, sc.measureText(o.says).width) + 14, x = o.on.x, y = o.on.y + 24, b = null; [y, y - 82].some(function (top) { var c = [x - wide / 2, top, x + wide / 2, top + 34]; if (!on && taken.some(function (q) { return c[0] < q[2] && c[2] > q[0] && c[1] < q[3] && c[3] > q[1]; })) return false; y = top; b = c; return true; }); if (!b) return; if (!on) taken.push(b);
