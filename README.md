@@ -101,6 +101,8 @@ browser ──> app.py ──> radar.py ──> the feeds
 | `look/` | Leaflet, and the page's small shared behaviour in `ui.js` |
 | `tests/` | The checks, and the small made-up world they run on |
 
+The reasons behind these choices are in [`docs/DESIGN.md`](docs/DESIGN.md).
+
 ## Where it comes from
 
 None of these needs a key, but for the one that says so. Each has rules, and Radar keeps to them. Please leave the limits in the code as they are.
