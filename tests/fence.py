@@ -23,7 +23,7 @@ for m in re.finditer(r"\b(?:get|send)\(\s*([^)\s][^,)]{0,40})", code):
 for m in re.finditer(r"""['"`](/(?!radar/|login\?next|static/|weather['"]|around['"]|/)[a-z][^'"`]*)['"`]""", code):
     bad.append(f"static/radar.js: the address {m[1]!r} is not Radar's")
 for m in re.finditer(r"<script\b[^>]*>", page):
-    if not re.search(r'src="/(static/leaflet/leaflet\.js|radar/static/radar\.js\?v=\{\{ v \}\})"', m[0]):
+    if not re.search(r'src="/(static/leaflet/leaflet\.js|static/ui\.js\?v=\{\{ v \}\}|radar/static/radar\.js\?v=\{\{ v \}\})"', m[0]):
         bad.append(f"templates/radar.html: {m[0]}")
 if re.search(r"\son[a-z]+\s*=\s*[\"']", page) or re.search(r"\|\s*safe\b", page):
     bad.append("templates/radar.html: a script in an attribute, or text let through as markup")

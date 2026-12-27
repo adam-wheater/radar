@@ -11,7 +11,9 @@ new feed gets its answer in `tests/world.py`, the small made-up world the tests 
 - **A phone first**, 390 px wide, then a desktop. The map is the whole screen and everything lies over it. Try it in Safari as well as Chrome: a CSS
   filter goes on each map tile, not on Leaflet's pane. Nothing may depend on hover.
 - **Plain, short words** on the page, and no code without its meaning. An empty map says why and offers a way out. A list longer than five rows has a pager.
-- Use the parts in `look/` (`ui-chip`, `ui-row`, `ui-sheet`, `btn`) before making new ones.
+- One idea holds the look together, in `static/radar.css`: everything speaks as it does in life. A plane by the split-flap board, a boat by her signal
+  flags, an airport by its taxiway signs, the controls by the yellow signs over them. A plane's height is the colour of the sky at dusk. Use the parts
+  that are there (`rd-sign`, `rd-chip`, `ui-row`, `ui-seg`, `ui-sheet`, `btn`) before making new ones. The map stays still while something is being read.
 - `tests/fence.py` says what the page and the server may do: the page talks to `/radar` and nothing else, the server runs no program and reads nothing
   outside its folder. A change that needs it loosened needs talking about first.
 - The contact in `RADAR_CONTACT` goes to the three services in `NAMED_TO` and nobody else.

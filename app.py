@@ -15,12 +15,13 @@ import radar
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-LOOK = os.environ.get("RADAR_LOOK", HERE + "/look")   # the shared looks: ours, or those of a site this is put inside
+LOOK = os.environ.get("RADAR_LOOK", HERE + "/look")   # where /static is served from: Leaflet and ui.js, ours or those of a site this is put inside
 HOME = os.environ.get("RADAR_HOME", "51.5,-0.12")     # where the map opens the first time
 BACK = os.environ.get("RADAR_BACK", "")               # where the back button goes, if there is anywhere to go back to
-pages = jinja2.Environment(autoescape=True, loader=jinja2.FileSystemLoader([HERE + "/templates", LOOK + "/templates"]))
+pages = jinja2.Environment(autoescape=True, loader=jinja2.FileSystemLoader(HERE + "/templates"))
 app.mount("/static", StaticFiles(directory=LOOK + "/static"))
-OWN = {name: open(f"{HERE}/static/{name}", "rb").read() for name in ("radar.js", "radar.css")}
+OWN = {name: open(f"{HERE}/static/{name}", "rb").read() for name in ("radar.js", "radar.css", "barlow-500-latin.woff2", "barlow-600-latin.woff2", "barlow-condensed-600-latin.woff2", "barlow-condensed-700-latin.woff2")}
+KIND = {"css": "text/css", "js": "text/javascript", "woff2": "font/woff2"}
 V = hashlib.sha1(b"".join(OWN.values())).hexdigest()[:10]   # the address changes when they do, so nobody has to remember to
 
 
@@ -68,7 +69,7 @@ def page(request: Request):
 def static(name: str):
     if name not in OWN:
         raise HTTPException(404)
-    return Response(OWN[name], media_type="text/css" if name.endswith("css") else "text/javascript", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+    return Response(OWN[name], media_type=KIND[name.rsplit(".", 1)[1]], headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @app.get("/radar/planes")

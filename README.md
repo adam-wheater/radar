@@ -2,7 +2,7 @@
 
 Live planes and boats on one map, on your own server, in your browser. No accounts, no keys, nothing to pay.
 
-![Planes and boats near New York, with a flight to Dallas picked](docs/desktop.jpg)
+![Planes and boats over the North Sea, with a flight to Katowice picked](docs/desktop.jpg)
 
 - **Planes**: where each is now, the whole flight with its route, height, speed, what the autopilot is set to, who runs it, when it was built, and a photo.
 - **Boats**: speed, where she is bound, her voyage over a day, a week or a month, the sea and wind where she is, and a photo.
@@ -12,7 +12,7 @@ Live planes and boats on one map, on your own server, in your browser. No accoun
 - **Filters** that combine, rain over the map, satellite pictures, and the tower's radio where an airport streams it.
 - Made for a phone first: the map is the whole screen and everything lies over it.
 
-![On a phone: the map, a flight, and military aircraft by what they do](docs/phone.jpg)
+![On a phone: the map, a flight on its split-flap board, and a ship with her name in signal flags](docs/phone.jpg)
 
 ## Install
 
@@ -47,7 +47,7 @@ All of them are environment variables, and all but the first can be left alone.
 | `RADAR_DATA` | The one folder it writes to | `/var/lib/radar` |
 | `RADAR_HOME` | Where the map opens the first time, `lat,lon` | London |
 | `RADAR_BACK` | Where a back button should go | No button |
-| `RADAR_LOOK` | A folder with `templates/_ui.html` and `static/` to use in place of `look/` | `look/` |
+| `RADAR_LOOK` | A folder whose `static/` has Leaflet and `ui.js`, to serve as `/static` in place of `look/` | `look/` |
 
 ### On a server
 
@@ -96,9 +96,9 @@ browser ──> app.py ──> radar.py ──> the feeds
 |---|---|
 | `radar.py` | Asks the feeds, keeps to their rules, works everything out |
 | `app.py` | The web server: one short function for each address |
-| `static/radar.js`, `static/radar.css`, `templates/radar.html` | The page |
+| `static/`, `templates/radar.html` | The page, its look and its font |
 | `radar-data` | Builds the monthly lists |
-| `look/` | Shared looks: Tabler, Leaflet, a font and a few parts |
+| `look/` | Leaflet, and the page's small shared behaviour in `ui.js` |
 | `tests/` | The checks, and the small made-up world they run on |
 
 ## Where it comes from
@@ -134,4 +134,4 @@ Found a security problem? Please report it privately from the repository's Secur
 
 ## Licence
 
-[MIT](LICENSE). What others wrote in `look/` keeps its own licence, listed in [`look/static/LICENCES.md`](look/static/LICENCES.md). The data belongs to the people in the table above and comes under their terms.
+[MIT](LICENSE). What others wrote in `look/` keeps its own licence, listed in [`look/static/LICENCES.md`](look/static/LICENCES.md). The font, Barlow, is under the SIL Open Font License, in [`static/OFL-barlow.txt`](static/OFL-barlow.txt). The data belongs to the people in the table above and comes under their terms.

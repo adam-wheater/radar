@@ -214,7 +214,8 @@ assert "boatNote('')" in js[js.index("b.addEventListener('click', function () { 
 # The pager keeps to a real page when a list shrinks (needs node, as tests/run does for its syntax check)
 import shutil, subprocess
 if shutil.which("node"):
-    r = subprocess.run(["node", "tests/pager.cjs"], capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
+    for check in ("tests/pager.cjs", "tests/sky.cjs"):   # and the sun and stars in Look up stand where they do
+        r = subprocess.run(["node", check], capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
 assert "Math.ceil(rows.length / 5) - 1" in js, "Who's out clamps the stored page"
 # A map tile: only those there are, and each asked for once
 asked = []; radar._get = lambda url, **k: asked.append(url) or b"tile"
