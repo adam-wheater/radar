@@ -660,7 +660,7 @@
   }
   function fate(f) {   // where it has got to, in words
     var t = f.now || f.time, there = f.way === 'arrival' ? 'Reaches Sydney ' + f.terminal + ' at ' : 'Leaves Sydney ' + f.terminal + ' at ';
-    if (f.state === 'down') return 'Landed ' + clock(f.landed); if (f.state === 'up') return 'In the air' + (f.lands ? ', lands about ' + clock(f.lands) : ''); if (f.state === 'lost') return f.status === 'Cancelled' ? 'Cancelled' : 'Over. Radar did not see it land';
+    if (f.state === 'due' && f.stop) return 'Landed at ' + f.stop + ' on the way'; if (f.state === 'down') return 'Landed ' + clock(f.landed); if (f.state === 'up') return 'In the air' + (f.lands ? ', lands about ' + clock(f.lands) : ''); if (f.state === 'lost') return f.status === 'Cancelled' ? 'Cancelled' : 'Over. Radar did not see it land';
     return t ? [there + t + (f.now && f.now !== f.time ? ', was ' + f.time : ''), f.status].filter(Boolean).join('. ') : 'Radar looks for it in the air that day';
   }
   function drawMine() {

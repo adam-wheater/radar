@@ -1615,7 +1615,10 @@ def _one_flight(f, now):
         f.update(at=p[4:6], feet=p[6], seen=round(now), lands=round(now + nm(p[4:6], f["to"]["at"]) / p[7] * 3600 + 600) if f.get("to") and (p[7] or 0) > 120 else f.get("lands"))
     elif p or (f.get("feet") or 99999) < 4000 and now - f["seen"] > 480:   # down, or off again as another flight, or lost to hearing low
         a = nearest("airports", p[4:6] if p and p[12] & 8 else f["at"], 8)
-        f.update(state="down", landed=round(now))
+        if a and f.get("to") and nm((a["lat"], a["lon"]), f["to"]["at"]) > 50:   # a stop on the way, as QF1 makes at Singapore, or turned aside: there may be more to come
+            f.update(state="due", stop=a["name"])
+        else:
+            f.update(state="down", landed=round(now))
         told.append((f["number"] + " has landed", ("At " + a["name"] if a else "It is on the ground") + "."))
     return told
 

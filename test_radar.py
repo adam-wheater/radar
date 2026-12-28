@@ -332,7 +332,7 @@ radar.route = lambda c: None
 radar.timetable = lambda n, r=None, now=None: {"number": "QF9999", "airline": "Qantas", "also": ["NZ9998"], "days": [dict(board)]} if n in ("QF9999", "NZ9998") else None
 air = []; asked = []
 radar._ask = lambda what, x: (asked.append((what, x)), (air, "test"))[1]
-radar.nearest = lambda *a, **k: {"name": "Melbourne Airport"}
+radar.nearest = lambda *a, **k: {"name": "Melbourne Airport", "lat": -37.67, "lon": 144.84}
 mine = lambda: radar.watches(radar.MINE)[0]
 plane = lambda lat, lon, alt, call="QLK9999": {"hex": "7c0001", "flight": call, "lat": lat, "lon": lon, "alt_baro": alt, "gs": 420}
 for bad in (("9999", "2027-01-12"), ("QF9999", "soon"), ("QF9999", "2026-12-01"), ("QF9999", "2028-03-01")):
@@ -364,6 +364,9 @@ morning = dt.datetime(2027, 1, 12, 8, 30, tzinfo=dt.UTC).timestamp()   # half pa
 radar.fly("XX9", "2027-01-12", now=morning); air[:] = [plane(0, -160, 36000, "XXX9")]
 assert radar.check_flights(morning + 60) == [] and mine()["state"] == "due"
 air[:] = [plane(33, -120, 20000, "XXX9")]; assert radar.check_flights(morning + 7200)[0][0] == "XX9 to Sydney is in the air"
+radar.nearest = lambda *a, **k: {"name": "Nadi", "lat": -17.75, "lon": 177.44}; air[:] = [plane(-17.75, 177.44, "ground", "XXX9")]   # a stop on the way is not the end of it
+assert radar.check_flights(morning + 41000) == [("XX9 has landed", "At Nadi.")] and mine()["state"] == "due" and mine()["stop"] == "Nadi"
+air[:] = [plane(-20, 172, 30000, "XXX9")]; assert radar.check_flights(morning + 46000)[0][0] == "XX9 to Sydney is in the air" and mine()["state"] == "up"
 radar.unfly(mine()["id"])
 # an arrival tapped on the board is kept by the day it left
 assert radar._leaves({**board, "date": "2027-01-14", "time": "07:00", "now": "07:00", "way": "arrival"}, radar.route(""))[1] == "2027-01-12"
