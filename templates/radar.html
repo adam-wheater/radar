@@ -45,6 +45,7 @@
     </div>
     <nav class="rd-dock" aria-label="More to see">
       <button class="rd-sign" type="button" id="b-out">Who's out</button>
+      {% if admin %}<button class="rd-sign" type="button" id="b-mine">My flights</button>{% endif %}
       <button class="rd-sign" type="button" id="b-sky">Look up</button>
       <button class="rd-sign" type="button" id="b-atc">Tower</button>
       <button class="rd-sign" type="button" id="t-rain" aria-pressed="false">Rain</button>
@@ -67,6 +68,10 @@
   <div class="rd-sky-foot"><p class="rd-note" id="sky-say" role="status"></p><button class="btn btn-primary" type="button" id="sky-pick" hidden></button></div>
 </section>
 
+{% if admin %}{% call sheet("mine", "My flights") %}
+  <form class="rd-add" id="mine-add"><label>Flight number<input id="mine-no" required maxlength="8" placeholder="QF1" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><label>Day it leaves<input id="mine-day" type="date" required></label><button class="btn btn-primary" id="mine-go">Add</button></form>
+  <div id="mine-in"></div>
+{% endcall %}{% endif %}
 {% call sheet("days", "Flight") %}<div id="days-in"></div>{% endcall %}
 {% call sheet("which", "Which one?") %}<div id="which-in"></div>{% endcall %}
 {% call sheet("race", "The race") %}<div id="race-in"></div>{% endcall %}

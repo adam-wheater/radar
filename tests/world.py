@@ -134,6 +134,7 @@ def book(file):
         CREATE TABLE shots (ship TEXT, name TEXT, iso TEXT, hull TEXT, call TEXT, mmsi TEXT, file TEXT, began TEXT, sister INTEGER);""")
     db.executemany("INSERT INTO airports VALUES (?,?,?,?,?,?,?,?,?)", [("EGFF", "CWL", "Cardiff Airport", "Cardiff", "United Kingdom", 3, 51.3967, -3.3433, 220), ("EGGD", "BRS", "Bristol Airport", "Bristol", "United Kingdom", 3, 51.3827, -2.7191, 622),
         ("EGSS", "STN", "London Stansted Airport", "London", "United Kingdom", 3, 51.885, 0.235, 348), ("EIDW", "DUB", "Dublin Airport", "Dublin", "Ireland", 3, 53.4213, -6.27, 242), ("EGLL", "LHR", "London Heathrow Airport", "London", "United Kingdom", 3, 51.4706, -0.4619, 83),
+        ("YSSY", "SYD", "Sydney Kingsford Smith International Airport", "Sydney", "Australia", 3, -33.9461, 151.177, 21), ("YMML", "MEL", "Melbourne Airport", "Melbourne", "Australia", 3, -37.6733, 144.843, 434),
         ("KJFK", "JFK", "John F Kennedy International Airport", "New York", "United States", 3, 40.6398, -73.7789, 13)])
     db.executemany("INSERT INTO runways VALUES (?,?,?,?,?)", [("EGFF", "12/30", 7848, "ASP", 117), ("EGGD", "09/27", 6598, "ASP", 90)])
     db.executemany("INSERT INTO radio VALUES (?,?,?,?)", [("EGFF", "TWR", "Cardiff Tower", 133.1), ("EGFF", "APP", "Cardiff Approach", 119.15)])

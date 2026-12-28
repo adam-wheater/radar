@@ -9,7 +9,7 @@ import jinja2
 from fastapi import FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import radar
 
@@ -246,12 +246,41 @@ def unwatch(id_: str, request: Request):
     return radar.watches()
 
 
+class Mine(BaseModel):
+    number: str = Field(max_length=12)
+    date: str = Field(max_length=10)
+    arrives: bool = False
+
+
+@app.get("/radar/flights")
+def flights(request: Request):
+    admin(request)
+    return JSONResponse(radar.watches(radar.MINE), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/radar/flights")
+def fly(f: Mine, request: Request):
+    admin(request)
+    try:
+        radar.fly(f.number, f.date, f.arrives)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return radar.watches(radar.MINE)
+
+
+@app.delete("/radar/flights/{id_}")
+def unfly(id_: str, request: Request):
+    admin(request)
+    radar.unfly(id_)
+    return radar.watches(radar.MINE)
+
+
 # ── For the proxy and a health check alone: a proxy should let nobody ask for a name that begins with _ ──
 @app.get("/radar/_due")
 def due():
     """What has happened to what is being watched: [[title, words]]. Ask once a minute and pass them to a phone; each is said once."""
     radar.race_watch()
-    return [[str(t)[:120], str(m)[:500]] for t, m in radar.check_watches()]
+    return [[str(t)[:120], str(m)[:500]] for t, m in radar.check_watches() + radar.check_flights()]
 
 
 @app.get("/radar/_health")

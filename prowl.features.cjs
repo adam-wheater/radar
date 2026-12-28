@@ -5,6 +5,7 @@
 // them by name in the search box, as people do too.
 const start = [{ goto: "/radar" }, { waitFor: "#n-planes:not(:empty)" }, { waitFor: "#n-ships:not(:empty)" }];
 const find = (what) => [...start, { fill: "#q", value: what }, { click: "#q" }, { press: "Enter" }, { waitFor: ".rd-head h2" }];
+const even = [1, 2, 3].map((n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)).find((d) => d.slice(-2) % 2 === 0);   // the made-up board has its flight on even days
 const tab = (name) => ({ click: `.ui-seg button:has-text("${name}")` });
 
 module.exports = [
@@ -151,5 +152,23 @@ module.exports = [
     where: "Radar, the search box, a flight number",
     steps: [...start, { fill: "#q", value: "NZ9998" }, { click: "#q" }, { press: "Enter" }, { waitFor: "#days-in .ui-row" }],
     proof: [{ text: "QF9999, Qantas" }, { text: "also sold as EK9997, NZ9998" }, { count: "#days-in .ui-row", min: 3 }, { text: "Leaves Sydney T3 for Melbourne" }],
+  },
+  {
+    name: "My flights keeps a flight I add, by any number it is sold under, until I take it off",
+    where: "Radar, My flights",
+    steps: [...start, { click: "#b-mine" }, { fill: "#mine-no", value: "nz9998" }, { fill: "#mine-day", value: even }, { click: "#mine-go" }, { waitFor: "#mine-in .ui-row" }],
+    proof: [{ text: "NZ9998, Sydney to Melbourne" }, { text: "Leaves Sydney T3 at 14:45" }, { text: "Also QF9999, EK9997" }, { count: "#mine-in .rd-x", is: 1 }],
+  },
+  {
+    name: "A day on the board can be added to My flights",
+    where: "Radar, the search box, a flight number, Add",
+    steps: [...start, { fill: "#q", value: "NZ9998" }, { click: "#q" }, { press: "Enter" }, { waitFor: "#days-in .ui-row" }, { click: "#days-in .ui-row .btn" }, { waitFor: "#days-in .btn:has-text('Added')" }, { click: "#days .rd-x" }, { click: "#b-mine" }, { waitFor: "#mine-in .ui-row" }],
+    proof: [{ text: "QF9999, Sydney to Melbourne" }, { count: "#mine-in .ui-row", is: 1 }],
+  },
+  {
+    name: "A flight comes off My flights",
+    where: "Radar, My flights, the cross",
+    steps: [...start, { click: "#b-mine" }, { fill: "#mine-no", value: "BA117" }, { click: "#mine-go" }, { waitFor: "#mine-in .ui-row" }, { click: "#mine-in .rd-x" }, { waitFor: "#mine-in .ui-empty" }],
+    proof: [{ text: "None yet" }, { count: "#mine-in .ui-row", is: 0 }],
   },
 ];

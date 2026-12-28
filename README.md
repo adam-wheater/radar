@@ -8,6 +8,7 @@ Live planes and boats on one map, on your own server, in your browser. No accoun
 - **Boats**: speed, where she is bound, her voyage over a day, a week or a month, the sea and wind where she is, and a photo.
 - **Who's out**: police, air ambulance, coastguard and military aircraft, near you or the world over, and the world's warships.
 - **Airports**: weather, runways, radio frequencies, who is coming in and who is climbing out.
+- **My flights**: add a flight number and a day, and be told when its time changes, when it is in the air and when it lands. The page behind a proxy that says who you are, see below.
 - **Look up**: hold your phone to the sky and see which plane is which, with the camera behind it if you like, and boats along the horizon.
 - **Filters** that combine, rain over the map, satellite pictures, and the tower's radio where an airport streams it.
 - Made for a phone first: the map is the whole screen and everything lies over it.
@@ -70,7 +71,7 @@ sudo systemctl enable --now radar
 
 Your proxy sends `/`, `/radar` and `/static` to `127.0.0.1:18200`. It can add two headers of its own, and **must drop them if a visitor sends them**:
 
-- `x-radar-admin: 1` marks the one person who can ask to be told when a plane lands or a boat sets off. Radar has no way to reach a phone, so your side asks `GET /radar/_due` once a minute and passes on what it says. Let nobody outside ask for `/radar/_...`.
+- `x-radar-admin: 1` marks the one person who can keep a list of flights, and ask to be told when a plane lands or a boat sets off. Radar has no way to reach a phone, so your side asks `GET /radar/_due` once a minute and passes on what it says. Let nobody outside ask for `/radar/_...`.
 - `x-radar-home: lat,lon` says where the map opens for this person.
 
 Look up needs https, since phones only give their position and motion to such a page. If your proxy sends a `Permissions-Policy` header, it has to allow `geolocation=(self)` and, for the camera, `camera=(self)`. The picture from the camera never leaves the phone.

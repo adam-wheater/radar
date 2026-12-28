@@ -651,13 +651,45 @@
     navigator.geolocation.getCurrentPosition(function (g) { me = [g.coords.latitude, g.coords.longitude]; yes(me); }, function (e) { no(e.code === 1 ? 'Location is off for this site. Allow it in the browser\'s settings, then try again.' : e.code === 3 ? 'Finding you took too long. Try again, outside or by a window.' : 'Your phone does not know where it is just now. Check that location is on, then try again.'); }, { timeout: 10000, maximumAge: 60000 });
   }
   $('here').addEventListener('click', function () { locate(function (ll) { map.setView(ll, 10); askPlanes(); askShips(); }, function (why) { ui.toast(why, 'err'); }); });
+  // ---------- my flights: a number and a day, followed from the board to the ground ----------
+  var mine = [], minePage = 0;
+  function gotMine(fs) { var same = JSON.stringify(fs) === JSON.stringify(mine); mine = fs; if (!same || !$('mine-in').children.length) drawMine(); }
+  function askMine() { return get('/radar/flights').then(gotMine); }
+  function flyIt(no, date, arrives) {
+    return send('/radar/flights', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: no, date: date, arrives: !!arrives }) }, 45000).then(function (fs) { gotMine(fs); ui.toast('Added. Your phone will be told.'); }).catch(function (e) { ui.toast(/Timeout/.test(e.name) ? 'That took too long. Try again.' : e.message, 'err'); throw e; });
+  }
+  function fate(f) {   // where it has got to, in words
+    var t = f.now || f.time, there = f.way === 'arrival' ? 'Reaches Sydney ' + f.terminal + ' at ' : 'Leaves Sydney ' + f.terminal + ' at ';
+    if (f.state === 'down') return 'Landed ' + clock(f.landed); if (f.state === 'up') return 'In the air' + (f.lands ? ', lands about ' + clock(f.lands) : ''); if (f.state === 'lost') return f.status === 'Cancelled' ? 'Cancelled' : 'Over. Radar did not see it land';
+    return t ? [there + t + (f.now && f.now !== f.time ? ', was ' + f.time : ''), f.status].filter(Boolean).join('. ') : 'Radar looks for it in the air that day';
+  }
+  function drawMine() {
+    var host = $('mine-in'), over = { down: 1, lost: 1 }; host.textContent = '';
+    if (!mine.length) { host.appendChild(h('p', 'ui-empty', 'None yet. Add one and your phone is told when its time changes, when it is in the air and when it lands.')); return; }
+    var rows = mine.slice().sort(function (a, b) { var x = !!over[a.state], y = !!over[b.state]; return x !== y ? x - y : (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.leaves || 0) - (b.leaves || 0)) * (x ? -1 : 1); });   // the next one first, then those flown, the latest first
+    minePage = Math.max(0, Math.min(minePage, Math.ceil(rows.length / 5) - 1));
+    pages(host, rows, minePage, function (n) { minePage = n; drawMine(); }, function (f) {
+      var when = new Date(f.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }), off = button('', function () { off.disabled = true; send('/radar/flights/' + f.id, { method: 'DELETE' }).then(gotMine).catch(function (e) { off.disabled = false; ui.toast(e.message, 'err'); }); }, 'rd-x');
+      off.setAttribute('aria-label', 'Take ' + f.number + ' on ' + when + ' off the list'); off.title = 'Take it off the list';
+      return add(h('div', 'ui-row two'), add(h('span', 'what', f.number + (f.to ? ', ' + f.from.town + ' to ' + f.to.town : f.town ? ', ' + f.town : '')), h('small', '', when + '. ' + fate(f)), f.also && f.also.length ? h('small', '', 'Also ' + f.also.join(', ')) : null),
+        add(h('span', 'end'), f.state === 'up' ? button('Map', function () { get('/radar/find?q=' + encodeURIComponent(f.call), 25000).then(function (d) { if (!d.plane) throw new Error('No receiver can hear it just now.'); $('mine').close(); go('plane', d.plane); }).catch(function (e) { ui.toast(e.message, 'err'); }); }) : null, off));
+    });
+    add(host, h('p', 'ui-dim', 'Times on the board are Sydney\'s. Only flights to or from Sydney have a board, about a week ahead. Any other is looked for in the air on its day.'));
+  }
+  if (ADMIN) {
+    $('b-mine').addEventListener('click', function () { if (!$('mine-day').value) { var n = new Date(); $('mine-day').value = new Date(n - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); } drawMine(); $('mine').showModal(); askMine().catch(function (e) { ui.toast(e.message, 'err'); }); });
+    $('mine-add').addEventListener('submit', function (e) { e.preventDefault(); var b = $('mine-go'); b.disabled = true; b.textContent = 'Adding'; flyIt($('mine-no').value, $('mine-day').value).then(function () { $('mine-no').value = ''; }, function () {}).then(function () { b.disabled = false; b.textContent = 'Add'; }); });
+    setInterval(function () { if (!document.hidden && $('mine').open) askMine().catch(function () {}); }, 30000); askMine().catch(function () {});
+  }
   // A flight number's coming days, and the other numbers it is sold under, from the board of the airport it uses.
   function drawDays(b, page) {
     var host = $('days-in'); host.textContent = ''; $('days').querySelector('h2').textContent = b.number + (b.airline ? ', ' + b.airline : '');
     add(host, h('p', '', b.also.length ? 'The same flight is also sold as ' + b.also.join(', ') + '.' : 'Not sold under any other number.'));
     pages(host, b.days, page, function (n) { drawDays(b, n); }, function (d) {
       var moved = d.now && d.now !== d.time, when = new Date(d.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
-      return add(h('div', 'ui-row two'), add(h('span', 'what', when), h('small', '', [(d.way === 'departure' ? 'Leaves Sydney ' + d.terminal + ' for ' : 'Reaches Sydney ' + d.terminal + ' from ') + d.town, d.status, moved ? 'was ' + d.time : ''].filter(Boolean).join('. '))), h('span', 'end ui-num', moved ? d.now : d.time)); });
+      var time = h('span', 'end ui-num', moved ? d.now : d.time), mineIs = mine.some(function (f) { return (f.number === b.number || (f.also || []).indexOf(b.number) >= 0) && f.way === d.way && (d.way === 'arrival' ? f.time === d.time && Math.abs(new Date(d.date) - new Date(f.date)) <= 1728e5 : f.date === d.date); });
+      if (ADMIN) { var put = button(mineIs ? 'Added' : 'Add', function () { put.disabled = true; flyIt(b.number, d.date, d.way === 'arrival').then(function () { put.textContent = 'Added'; }, function () { put.disabled = false; }); }); put.disabled = mineIs; put.setAttribute('aria-label', (mineIs ? 'Added to' : 'Add to') + ' my flights, ' + when); time.appendChild(document.createTextNode(' ')); time.appendChild(put); }
+      return add(h('div', 'ui-row two'), add(h('span', 'what', when), h('small', '', [(d.way === 'departure' ? 'Leaves Sydney ' + d.terminal + ' for ' : 'Reaches Sydney ' + d.terminal + ' from ') + d.town, d.status, moved ? 'was ' + d.time : ''].filter(Boolean).join('. '))), time); });
     add(host, h('p', 'ui-dim', 'Sydney time, from Sydney Airport\'s board, which lists about a week.'));
   }
   function showDays(b) { drawDays(b, 0); $('days').showModal(); }

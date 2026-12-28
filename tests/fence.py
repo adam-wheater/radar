@@ -30,7 +30,7 @@ if re.search(r"\son[a-z]+\s*=\s*[\"']", page) or re.search(r"\|\s*safe\b", page)
 
 # ── The server ──
 own = [f for f in os.listdir(ROOT) if f.endswith(".py") and not f.startswith("test_")]
-FINE = set("collections concurrent.futures csv datetime fastapi fastapi.responses fastapi.staticfiles gzip hashlib html io jinja2 json math os pydantic re sqlite3 sys threading time unicodedata urllib.error urllib.parse urllib.request zipfile".split()) | {f[:-3] for f in own}
+FINE = set("collections concurrent.futures csv datetime fastapi fastapi.responses fastapi.staticfiles gzip hashlib html io jinja2 json math os pydantic re sqlite3 sys threading time unicodedata zoneinfo urllib.error urllib.parse urllib.request zipfile".split()) | {f[:-3] for f in own}
 OS = set("path environ replace makedirs stat".split())
 for name in own + ["radar-data"]:
     for n in ast.walk(ast.parse(read(name))):

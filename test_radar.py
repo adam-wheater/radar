@@ -318,4 +318,54 @@ for good, want in (("51.42,-3.10", "51.42,-3.1"), (" 51.42 , -3.10 ", "51.42,-3.
 for bad in ("home", "51.5", "91,0", "0,181", "nan,0"):
     door.HOME = bad
     assert opens() == opens("home") == "51.5,-0.12", bad
+
+# my flights: from the board, into the air, onto the ground, and not taken for yesterday's
+import datetime as dt
+SYD, MEL = ({"code": c, "icao": i, "name": n, "town": n, "country": "Australia", "at": at} for c, i, n, at in (("SYD", "YSSY", "Sydney", [-33.95, 151.18]), ("MEL", "YMML", "Melbourne", [-37.67, 144.84])))
+LAX = {"code": "LAX", "icao": "KLAX", "name": "Los Angeles", "town": "Los Angeles", "country": "United States", "at": [33.94, -118.4]}
+kept_of = radar.timetable, radar.standing, radar.route, radar._ask, radar.nearest
+due = dt.datetime(2027, 1, 12, 14, 45, tzinfo=radar.SYDNEY).timestamp()
+board = {"town": "Melbourne", "date": "2027-01-12", "time": "14:45", "now": "14:45", "terminal": "T3", "status": "On Time", "way": "departure"}
+WAY = {"number": "QF9999", "icao": "QLK9999", "airline": "QantasLink", "from": SYD, "to": MEL}
+radar.standing = lambda c: WAY if c == "QLK9999" else None
+radar.route = lambda c: None
+radar.timetable = lambda n, r=None, now=None: {"number": "QF9999", "airline": "Qantas", "also": ["NZ9998"], "days": [dict(board)]} if n in ("QF9999", "NZ9998") else None
+air = []; asked = []
+radar._ask = lambda what, x: (asked.append((what, x)), (air, "test"))[1]
+radar.nearest = lambda *a, **k: {"name": "Melbourne Airport"}
+mine = lambda: radar.watches(radar.MINE)[0]
+plane = lambda lat, lon, alt, call="QLK9999": {"hex": "7c0001", "flight": call, "lat": lat, "lon": lon, "alt_baro": alt, "gs": 420}
+for bad in (("9999", "2027-01-12"), ("QF9999", "soon"), ("QF9999", "2026-12-01"), ("QF9999", "2028-03-01")):
+    try: radar.fly(*bad, now=due - 7200)
+    except ValueError: continue
+    raise SystemExit("took " + str(bad))
+radar.fly("nz 9998", "2027-01-12", now=due - 7200)
+assert mine()["also"] == ["QF9999"] and mine()["leaves"] == due and mine()["to"]["town"] == "Melbourne", mine()
+try: radar.fly("NZ9998", "2027-01-12", now=due - 7200); raise SystemExit("twice")
+except ValueError: pass
+air[:] = [plane(-37, 146, 20000)]
+assert radar.check_flights(due - 7100) == [] and not asked, "not looked for two hours early"
+board.update(now="15:10", terminal="T2")
+assert radar.check_flights(due - 6000) == [("NZ9998 to Melbourne", "Now leaves at 15:10, not 14:45, Sydney time. Moved to T2 from T3.")]
+assert radar.check_flights(due - 5000) == [], "said once"
+air[:] = [plane(-33.95, 151.18, "ground")]; assert radar.check_flights(due + 1500) == [] and ("callsign", "QLK9999") in asked
+air[:] = [plane(-34.3, 150.6, 12000)]
+told = radar.check_flights(due + 2100); assert told[0][0] == "NZ9998 to Melbourne is in the air" and "min after its time" in told[0][1] and "miles to go" in told[0][1], told
+assert mine()["state"] == "up" and mine()["lands"] > due + 3000 and radar.check_flights(due + 2160) == []
+air[:] = [plane(-37.67, 144.84, "ground")]
+assert radar.check_flights(due + 6000) == [("NZ9998 has landed", "At Melbourne Airport.")] and mine()["state"] == "down" and radar.check_flights(due + 6060) == []
+radar.unfly(mine()["id"]); assert radar.watches(radar.MINE) == []
+board.update(now="14:45", terminal="T3", status="On Time"); radar.fly("QF9999", "2027-01-12", now=due - 7200)
+board["status"] = "Cancelled"; assert radar.check_flights(due - 6000) == [("QF9999 to Melbourne", "The airport's board says it is cancelled.")] and radar.check_flights(due - 5000) == []
+radar.check_flights(due + 90000); assert mine()["state"] == "lost"; radar.unfly(mine()["id"])
+# no board: one already far along when its day begins is the day before's
+radar.route = lambda c: {"number": "XX9", "icao": "XXX9", "airline": "X", "from": LAX, "to": SYD}
+morning = dt.datetime(2027, 1, 12, 8, 30, tzinfo=dt.UTC).timestamp()   # half past midnight in Los Angeles
+radar.fly("XX9", "2027-01-12", now=morning); air[:] = [plane(0, -160, 36000, "XXX9")]
+assert radar.check_flights(morning + 60) == [] and mine()["state"] == "due"
+air[:] = [plane(33, -120, 20000, "XXX9")]; assert radar.check_flights(morning + 7200)[0][0] == "XX9 to Sydney is in the air"
+radar.unfly(mine()["id"])
+# an arrival tapped on the board is kept by the day it left
+assert radar._leaves({**board, "date": "2027-01-14", "time": "07:00", "now": "07:00", "way": "arrival"}, radar.route(""))[1] == "2027-01-12"
+radar.timetable, radar.standing, radar.route, radar._ask, radar.nearest = kept_of
 print("ok")

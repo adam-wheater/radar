@@ -12,7 +12,7 @@ RADAR_PELYR_KEY: it is asked as well, for the boats the first one does not hear,
 Open Waters, planespotters and Wikimedia ask a program to say in its User-Agent who to write to: an address or a page. Set RADAR_CONTACT
 to yours. It goes to those three and to nobody else. Without it Wikimedia is slow, planespotters refuses, and Open Waters will from 1 February 2027.
 """
-import collections, concurrent.futures, datetime, html, json, math, os, re, sqlite3, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import collections, concurrent.futures, datetime, html, json, math, os, re, sqlite3, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zoneinfo
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; personal-radar/1.0)"}
 CONTACT = re.sub(r"[^\w@.+:/ -]", "", os.environ.get("RADAR_CONTACT", ""))[:120]
@@ -1412,18 +1412,19 @@ def north(lat, lon, year=None):
     return round(math.degrees(math.atan2(y, x)), 1)
 
 
-def watches():
+def watches(file=None):
     try:
-        with open(WATCH) as f:
+        with open(file or WATCH) as f:
             return json.load(f)
     except (OSError, ValueError):
         return []
 
 
-def _save_watches(ws):
-    with open(WATCH + ".new", "w") as f:
+def _save_watches(ws, file=None):
+    file = file or WATCH
+    with open(file + ".new", "w") as f:
         json.dump(ws, f)
-    os.replace(WATCH + ".new", WATCH)
+    os.replace(file + ".new", file)
 
 
 def watch(what, id_, name, now=None):
@@ -1481,6 +1482,157 @@ def check_watches(now=None):
         with _watch_lock:
             left = {w["id"]: w for w in mine}
             _save_watches([left.get(w["id"], w) for w in watches() if not left.get(w["id"], w).get("done")])
+    return told
+
+
+# ── My flights: a number and the day it leaves, watched from the board to the ground ──
+MINE = DATA + "flights.json"
+SYDNEY = zoneinfo.ZoneInfo("Australia/Sydney")   # the one board there is speaks its own time
+
+
+def _sun(at):
+    """Hours ahead of Greenwich by the sun: near enough to say which day it is somewhere."""
+    return round(at[1] / 15)
+
+
+def _ways_of(ticket):
+    return next((r for r in map(standing, calls(ticket)) if r), None) or route(ticket)
+
+
+def _leaves(d, r):
+    """When a line of the board takes off, and the day that is where it does. An arrival is worked back from how far it comes."""
+    t = datetime.datetime.fromisoformat(f"{d['date']}T{d['now'] or d['time']}").replace(tzinfo=SYDNEY).timestamp()
+    if d["way"] == "departure":
+        return t, d["date"]
+    t -= (nm(r["from"]["at"], r["to"]["at"]) / 450 + 0.5) * 3600 if r else 0
+    return t, str(datetime.datetime.fromtimestamp(t + 3600 * _sun(r["from"]["at"]), datetime.UTC).date()) if r else d["date"]
+
+
+def _learn(f, now):
+    """What the route lists and the board say of it, put into f."""
+    r = _ways_of(f["number"])
+    b = timetable(f["number"], r, now)
+    if b and not r:
+        r = _ways_of(b["number"])   # asked for by another airline's number
+    f["asked"] = round(now)
+    if r:
+        f.update({"from": r["from"], "to": r["to"], "airline": r["airline"], "calls": [r["icao"]] if r["icao"] else []})
+    if b:
+        f.update(airline=b["airline"], main=b["number"], also=[n for n in [b["number"], *b["also"]] if n != f["number"]])
+        for d in b["days"]:
+            t, day = _leaves(d, r)
+            if day == f["date"]:
+                f.update({k: d[k] for k in ("time", "now", "terminal", "status", "way", "town")}, leaves=round(t))
+                break
+
+
+def fly(ticket, date, arrives=False, now=None):
+    """Adds a flight to mine, by any number it is sold under and the day it leaves, or the day it reaches Sydney if `arrives`."""
+    now = now or time.time()
+    ticket = re.sub(r"[^A-Z0-9]", "", ticket.upper())
+    ticket = number(ticket) or ticket
+    if not re.fullmatch(r"(?=.*[A-Z])[A-Z0-9]{2}\d{1,4}", ticket):
+        raise ValueError("A flight number is two letters or digits and up to four digits, like QF1 or BA15.")
+    try:
+        day = datetime.date.fromisoformat(date)
+    except ValueError:
+        raise ValueError("Which day does it leave?") from None
+    if not -2 <= (day - datetime.datetime.fromtimestamp(now, datetime.UTC).date()).days <= 365:
+        raise ValueError("Pick a day from yesterday to a year ahead.")
+    if arrives:
+        r = _ways_of(ticket)
+        d = next((d for d in (timetable(ticket, r, now) or {"days": []})["days"] if d["date"] == date and d["way"] == "arrival"), None)
+        date = _leaves(d, r)[1] if d else date
+    f = {"id": f"{ticket}-{date}", "number": ticket, "date": date, "state": "due"}
+    if any(x["id"] == f["id"] for x in watches(MINE)):
+        raise ValueError("That one is on your list already.")
+    _learn(f, now)
+    with _watch_lock:
+        fs = [x for x in watches(MINE) if x["id"] != f["id"]]
+        if len(fs) >= 100:
+            raise ValueError("A hundred is the most. Take one off first.")
+        _save_watches([*fs, f], MINE)
+
+
+def unfly(id_):
+    with _watch_lock:
+        _save_watches([f for f in watches(MINE) if f["id"] != id_], MINE)
+
+
+def _late(f):
+    """'12 min late', once it is up and the board said when it should go."""
+    if not f.get("time") or f.get("way") != "departure":
+        return ""
+    m = round((f["off"] - datetime.datetime.fromisoformat(f"{f['date']}T{f['time']}").replace(tzinfo=SYDNEY).timestamp()) / 60)
+    return f"{m} min after its time" if m >= 15 else ""
+
+
+def _news(f, was):
+    """What the board has changed, in words, or ''."""
+    if f.get("status") == "Cancelled":
+        return "" if was.get("status") == "Cancelled" else "The airport's board says it is cancelled."
+    if f.get("status") in ("Departed", "Arrived") or not was.get("now"):
+        return ""
+    said = []
+    mins = lambda t: int(t[:2]) * 60 + int(t[3:5])
+    if f.get("now") and abs(mins(f["now"]) - mins(was["now"])) >= 10:
+        said.append(f"{'Now leaves' if f['way'] == 'departure' else 'Now reaches Sydney'} at {f['now']}, not {was['now']}, Sydney time.")
+    if f.get("terminal") and was.get("terminal") and f["terminal"] != was["terminal"]:
+        said.append(f"Moved to {f['terminal']} from {was['terminal']}.")
+    return " ".join(said)
+
+
+def _one_flight(f, now):
+    """A minute in the life of one flight: what is worth telling a phone, and f brought up to date."""
+    told, start, name = [], f.get("leaves"), f["number"] + (" to " + f["to"]["town"] if f.get("to") else "")
+    if start is None:   # no board lists it: from the first minute of that day where it leaves
+        start = datetime.datetime.fromisoformat(f["date"] + "T00:00:00+00:00").timestamp() - 3600 * (_sun(f["from"]["at"]) if f.get("from") else 14)
+    if now > start + (24 if f.get("leaves") else 54) * 3600:
+        f["state"] = "lost"
+        return told
+    if f["state"] == "due" and now - f.get("asked", 0) >= (600 if abs(start - now) < 129600 else 10800):
+        was = dict(f)
+        _learn(f, now)
+        said = _news(f, was)
+        if said:
+            told.append((name, said))
+        start = f.get("leaves") or start
+    if now < start - 1200 or f["state"] == "due" and f.get("status") == "Cancelled":
+        return told
+    if f["state"] == "due":
+        names = list(dict.fromkeys([*f.get("calls", []), *calls(f.get("main") or f["number"])])) or [f["number"]]
+        p = next((p for x in names for p in map(row, _ask("callsign", x)[0]) if p and not p[12] & 8), None)
+        if not p:
+            return told
+        gone = now - (nm(f["from"]["at"], p[4:6]) / 450 * 3600 if f.get("from") else 0)   # about when it took off: the same number flew yesterday too
+        if abs(gone - f["leaves"]) > 6 * 3600 if f.get("leaves") else f.get("from") and str(datetime.datetime.fromtimestamp(gone + 3600 * _sun(f["from"]["at"]), datetime.UTC).date()) != f["date"]:
+            return told
+        f.update(state="up", hex=p[0], call=p[1], off=round(gone))
+        told.append((name + " is in the air", ". ".join(x for x in (_late(f), f"About {round(nm(p[4:6], f['to']['at']) * 1.15078)} miles to go" if f.get("to") else "") if x) + "." if f.get("to") or _late(f) else "Radar can see it."))
+    else:
+        p = next((x for x in map(row, _ask("hex", f["hex"])[0]) if x), None)
+    if p and not p[12] & 8 and p[1] in ("", f["call"]):
+        f.update(at=p[4:6], feet=p[6], seen=round(now), lands=round(now + nm(p[4:6], f["to"]["at"]) / p[7] * 3600 + 600) if f.get("to") and (p[7] or 0) > 120 else f.get("lands"))
+    elif p or (f.get("feet") or 99999) < 4000 and now - f["seen"] > 480:   # down, or off again as another flight, or lost to hearing low
+        a = nearest("airports", p[4:6] if p and p[12] & 8 else f["at"], 8)
+        f.update(state="down", landed=round(now))
+        told.append((f["number"] + " has landed", ("At " + a["name"] if a else "It is on the ground") + "."))
+    return told
+
+
+def check_flights(now=None):
+    """Once a minute, with the watches: [(title, message)] for mine. A flight that is over stays on the list until it is taken off."""
+    now, told = now or time.time(), []
+    mine = [f for f in watches(MINE) if f["state"] in ("due", "up")]
+    for f in mine:
+        try:
+            told += _one_flight(f, now)
+        except (OSError, ValueError):
+            pass
+    if mine:
+        with _watch_lock:
+            new = {f["id"]: f for f in mine}
+            _save_watches([new.get(f["id"], f) for f in watches(MINE)], MINE)
     return told
 
 

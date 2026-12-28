@@ -29,6 +29,7 @@ class Door:
         if scope["type"] == "http":
             if scope["path"] == "/radar":   # every visit begins with nothing being watched, so one proof does not find another's
                 radar._save_watches([])
+                radar._save_watches([], radar.MINE)
             scope["headers"] = [*scope["headers"], (b"x-radar-admin", b"1"), (b"x-radar-home", b"%f,%f" % world.HOME)]
         await self.app(scope, receive, send)
 
