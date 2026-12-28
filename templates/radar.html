@@ -67,6 +67,7 @@
   <div class="rd-sky-foot"><p class="rd-note" id="sky-say" role="status"></p><button class="btn btn-primary" type="button" id="sky-pick" hidden></button></div>
 </section>
 
+{% call sheet("days", "Flight") %}<div id="days-in"></div>{% endcall %}
 {% call sheet("which", "Which one?") %}<div id="which-in"></div>{% endcall %}
 {% call sheet("race", "The race") %}<div id="race-in"></div>{% endcall %}
 {% call sheet("out", "Who's out") %}<div class="ui-seg" id="out-tabs" role="tablist" aria-label="Where"></div><div id="out-in"></div>{% endcall %}

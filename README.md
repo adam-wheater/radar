@@ -111,7 +111,8 @@ None of these needs a key, but for the one that says so. Each has rules, and Rad
 |---|---|---|
 | Planes | [adsb.fi](https://adsb.fi/), then [adsb.lol](https://www.adsb.lol/) | One question a second |
 | Flown paths | [OpenSky Network](https://opensky-network.org/) | Only for the plane you pick, about 100 a day |
-| Routes and owners | [adsbdb](https://www.adsbdb.com/), [hexdb.io](https://hexdb.io/) | Kept for a day |
+| Routes and owners | [adsbdb](https://www.adsbdb.com/), [standing data](https://github.com/vradarserver/standing-data), [hexdb.io](https://hexdb.io/) | Kept for a day |
+| Flights in the days ahead, and codeshares | [Sydney Airport](https://www.sydneyairport.com.au/)'s board | Flights to and from Sydney, about a week. Today's kept ten minutes, the rest three hours |
 | Boats | [Open Waters AIS](https://openwaters.io/ais/) | 20 area questions a minute, personal use |
 | More boats, if you have a key | [Pelyr](https://pelyr.com/) | 2 questions a minute, nothing commercial, its name on the map, its data not passed on |
 | Photos | [Wikimedia Commons](https://commons.wikimedia.org/), [planespotters.net](https://www.planespotters.net/) | Credited. Wikimedia's are kept, planespotters' for no more than a day |

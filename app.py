@@ -201,6 +201,11 @@ def rain(z: int, x: int, y: int):
         raise HTTPException(404)
 
 
+@app.get("/radar/flight/{number}")
+def flight(number: str = Path(pattern=r"^[A-Z0-9]{2}\d{1,4}$")):
+    return answer(lambda: {"board": radar.timetable(number, next((r for r in map(radar.standing, radar.calls(number)) if r), None) or radar.route(number))})
+
+
 @app.get("/radar/find")
 def find(q: str = "", lat: float = Query(51.5, ge=-90, le=90), lon: float = Query(-0.12, ge=-180, le=180)):
     return answer(lambda: radar.find(q, (lat, lon)))

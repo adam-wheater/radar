@@ -146,4 +146,10 @@ module.exports = [
     steps: [...find("G-STBA"), { waitFor: ".rd-in :text('No free photo found'), .rd-shot img" }, { click: 'button:has-text("Tell me when it lands")' }, { wait: 800 }],
     proof: [{ noText: "Tell me when it lands" }],
   },
+  {
+    name: "A flight number that is not in the air shows its coming days and codeshares",
+    where: "Radar, the search box, a flight number",
+    steps: [...start, { fill: "#q", value: "NZ9998" }, { click: "#q" }, { press: "Enter" }, { waitFor: "#days-in .ui-row" }],
+    proof: [{ text: "QF9999, Qantas" }, { text: "also sold as EK9997, NZ9998" }, { count: "#days-in .ui-row", min: 3 }, { text: "Leaves Sydney T3 for Melbourne" }],
+  },
 ];

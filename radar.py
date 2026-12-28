@@ -250,7 +250,7 @@ def _keep(key, make, good=86400, bad=1800):
 
 
 def route(callsign):
-    """Where a flight number goes: {number, icao, airline, from, to}, or None. adsbdb knows most; hexdb some it does not."""
+    """Where a flight number goes: {number, icao, airline, from, to}, or None. adsbdb knows most; the standing data and hexdb some it does not."""
     def end(p):
         known = book("SELECT * FROM airports WHERE icao = ?", p["icao_code"])
         return place(known[0]) if known else {"code": p["iata_code"], "icao": p["icao_code"], "name": p["name"], "town": p["municipality"], "country": p["country_name"], "at": [p["latitude"], p["longitude"]]}
@@ -258,12 +258,72 @@ def route(callsign):
         f = json.loads(_get("https://api.adsbdb.com/v0/callsign/" + callsign))["response"]["flightroute"]
         return {"number": f.get("callsign_iata") or "", "icao": f.get("callsign_icao") or "", "airline": (f.get("airline") or {}).get("name", ""), "from": end(f["origin"]), "to": end(f["destination"])}
     def other():
-        ends = json.loads(_get("https://hexdb.io/api/v1/route/icao/" + callsign))["route"].split("-")
-        a, b = (book("SELECT * FROM airports WHERE icao = ?", ends[k]) for k in (0, -1))
-        return {"number": "", "icao": callsign, "airline": "", "from": place(a[0]), "to": place(b[0])} if a and b and ends[0] != ends[-1] else None
+        return _between(callsign, json.loads(_get("https://hexdb.io/api/v1/route/icao/" + callsign))["route"])
     if not re.fullmatch(r"[A-Z0-9]{3,8}", callsign or ""):
         return None
-    return _keep(("route", callsign), make) or _keep(("route2", callsign), other)
+    return _keep(("route", callsign), make) or standing(callsign) or _keep(("route2", callsign), other)
+
+
+# One airline's flights are flown by several, each with its own callsign: QF1548 is QantasLink's and calls itself QLK1548.
+FLOWN_BY = {"QFA": ("QF", "Qantas"), "QLK": ("QF", "QantasLink"), "BAW": ("BA", "British Airways"), "SHT": ("BA", "British Airways"), "CFE": ("BA", "BA CityFlyer"),
+            "KLM": ("KL", "KLM"), "KLC": ("KL", "KLM Cityhopper"), "DLH": ("LH", "Lufthansa"), "CLH": ("LH", "Lufthansa CityLine")}
+
+
+def number(callsign):
+    """The number on the ticket for a callsign, where the two are the same digits: QLK1548 is QF1548. '' when not known."""
+    m = re.fullmatch(r"([A-Z]{3})(\d{1,4})", callsign or "")
+    return FLOWN_BY[m[1]][0] + m[2] if m and m[1] in FLOWN_BY else ""
+
+
+def calls(ticket):
+    """The callsigns a ticket's number may fly under."""
+    return [who + ticket[2:] for who, (sold, _) in FLOWN_BY.items() if ticket[:2] == sold and ticket[2:].isdigit()]
+
+
+def _between(callsign, ends):
+    ends = ends.split("-")
+    a, b = (book("SELECT * FROM airports WHERE icao = ?", ends[k]) for k in (0, -1))
+    who = FLOWN_BY.get(callsign[:3], ("", ""))[1]
+    return {"number": number(callsign), "icao": callsign, "airline": who, "from": place(a[0]), "to": place(b[0])} if a and b and ends[0] != ends[-1] else None
+
+
+def standing(callsign):
+    """The same from the standing data Virtual Radar Server's users keep up by hand: the best on the smaller airlines."""
+    if not re.fullmatch(r"[A-Z]{3}[A-Z0-9]{1,5}", callsign or ""):
+        return None
+    return _keep(("route3", callsign), lambda: _between(callsign, json.loads(_get(f"https://vrs-standing-data.adsb.lol/routes/{callsign[:2]}/{callsign}.json"))["airport_codes"]))
+
+
+# ── The days ahead: airports that put their board out for anybody to read. Sydney's gives about a week, with every number a flight is sold under ──
+BOARD = "https://www.sydneyairport.com.au/_a/flights/?query=&flightType={0}&terminalType={1}&date={2}&sortColumn=scheduled_time&ascending=true&showAll=true"
+AHEAD = 8
+
+
+def _board(way, kind, day, today):
+    """One day of the board one way. Today's is kept ten minutes and the rest three hours; each is the whole day, so one answer serves every flight."""
+    def make():
+        return [{"numbers": f["flightNumbers"], "airline": f["airline"], "town": ", ".join(f["destinations"]), "date": f["scheduledDate"], "time": f["scheduledTime"], "now": f["latestTime"],
+                 "terminal": f["terminalNumber"], "status": f["status"], "way": way} for f in json.loads(_get(BOARD.format(way, kind, day), timeout=15))["flightData"]]
+    good = 600 if day == today else 10800
+    return _keep(("board", way, kind, day), make, good, good)
+
+
+def timetable(ticket, r=None, now=None):
+    """A flight number's coming days where a board lists it: {number, airline, also, days}, or None. Any of the numbers it is sold under will do.
+    Only asked for a flight known to use Sydney, or one no route list knows."""
+    if not re.fullmatch(r"(?=.*[A-Z])[A-Z0-9]{2}\d{1,4}", ticket or "") or r and "YSSY" not in (r["from"]["icao"], r["to"]["icao"]):
+        return None
+    first = datetime.datetime.fromtimestamp((now or time.time()) + 10 * 3600, datetime.UTC).date()   # Sydney's day, summer time aside
+    days = [str(first + datetime.timedelta(n)) for n in range(AHEAD)]
+    ways = ("departure", "arrival") if not r else ("departure",) if r["from"]["icao"] == "YSSY" else ("arrival",)
+    kinds = ("domestic", "international") if not r else ("domestic",) if r["from"]["country"] == r["to"]["country"] else ("international",)
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        got = [f for fs in pool.map(lambda x: _board(*x, days[0]), [(w, k, d) for d in days for w in ways for k in kinds]) for f in fs or [] if ticket in f["numbers"]]
+    if not got:
+        return None
+    main = got[0]["numbers"][0]
+    return {"number": main, "airline": got[0]["airline"], "also": sorted({n for f in got for n in f["numbers"]} - {main}),
+            "days": sorted(({k: f[k] for k in ("town", "date", "time", "now", "terminal", "status", "way")} for f in got), key=lambda f: (f["date"], f["time"]))}
 
 
 def on_way(r, at):
@@ -349,7 +409,7 @@ def flight(hex_, callsign, at, now=None):
     if r and seen and nm(r["from"]["at"], (seen["lat"], seen["lon"])) > 25:
         r = None   # it took off somewhere else, so the look-up is another day's flight, and its destination is no good either
     flown = sum(nm(a[1:3], b[1:3]) for a, b in zip(path, path[1:]))
-    out = {"number": r and r["number"], "airline": r and r["airline"], "from": r["from"] if r else place(seen) if seen else None, "to": r and r["to"], "sure": bool(seen),
+    out = {"number": r and r["number"], "board": bool(r and "YSSY" in (r["from"].get("icao"), r["to"].get("icao"))), "airline": r and r["airline"], "from": r["from"] if r else place(seen) if seen else None, "to": r and r["to"], "sure": bool(seen),
            "off": next((p[0] for p in path if not p[4]), None) if seen else None, "flown": round(flown), "top": max((p[3] for p in path if p[3] is not None), default=None), "left": None, "done": None}
     if r and at:
         left, gone = nm(at, r["to"]["at"]), flown if seen else nm(r["from"]["at"], at)
@@ -392,10 +452,10 @@ def photo(key):
 
 
 def find(q, near=(51.5, -0.12)):
-    """A flight number, callsign, registration, airport or boat's name: {plane, route, ships, airport}."""
+    """A flight number, callsign, registration, airport or boat's name: {plane, route, ships, airport, board}."""
     q = re.sub(r"\s+", " ", q.strip().upper())[:40]
     tight = re.sub(r"[^A-Z0-9-]", "", q)
-    out = {"plane": None, "route": None, "ships": [], "airport": None}
+    out = {"plane": None, "route": None, "ships": [], "airport": None, "board": None}
     def field(sql, *a):
         x = (book(f"SELECT * FROM airports WHERE {sql} ORDER BY size DESC LIMIT 1", *a) or [None])[0]
         return x and [x["icao"], x["iata"], x["name"], x["lat"], x["lon"], x["size"]]
@@ -408,18 +468,25 @@ def find(q, near=(51.5, -0.12)):
     if out["airport"]:
         return out
     if re.fullmatch(r"[A-Z0-9]{2,3}\d{1,4}[A-Z]{0,2}", tight):
-        out["route"] = route(tight)
-        names = list(dict.fromkeys(x for x in ((out["route"] or {}).get("icao"), tight) if x))   # BA117 flies as BAW117
+        # BA117 flies as BAW117. The list kept by hand is asked first about an airline of several callsigns: the other has QF1513 on a way it left long ago
+        out["route"] = next((r for r in map(standing, calls(tight)) if r), None) or route(tight)
+        names = list(dict.fromkeys(x for x in ((out["route"] or {}).get("icao"), *calls(tight), tight) if x))
         tries = [("callsign", x) for x in names]
     else:
         tries = []
     if re.fullmatch(r"[A-Z0-9]{1,3}-?[A-Z0-9]{2,6}", tight) and re.search(r"[A-Z]", tight):
         tries.append(("reg", tight))
-    for what, x in tries[:3]:
-        got = [r for r in map(row, _ask(what, x)[0]) if r]
-        if got:
-            out["plane"] = got[0]
-            return out
+    def up(tries):
+        return next((r for what, x in tries for r in map(row, _ask(what, x)[0]) if r), None)
+    out["plane"] = up(tries[:4])
+    if out["plane"]:
+        return out
+    ticket = number(tight) or (out["route"] or {}).get("number") or tight
+    out["board"] = timetable(ticket, out["route"])
+    if out["board"] and out["board"]["number"] != ticket:   # asked for by another airline's number: NZ1869 is QF1513
+        out["plane"] = up([("callsign", x) for x in calls(out["board"]["number"])])
+    if out["board"]:
+        return out
     if len(q) >= 3 and not out["route"]:
         out["ships"] = boats_named(q, near)[:8]
         out["airport"] = None if out["ships"] or len(q) < 4 else field("upper(name) LIKE ?", "%" + q + "%")

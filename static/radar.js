@@ -371,6 +371,8 @@
       return [moving(function () { var p = chosen.plane, left = f.to ? miles(dead(p), f.to.at) : null, eta = left != null && p[7] > 120 && !(p[12] & 8) ? Date.now() / 1000 + left / (p[7] * NM) * 3600 + 600 : null;
         return [['Took off', f.off ? clock(f.off) : ''], ['In the air', f.off ? span(Date.now() / 1000 - f.off) : ''], ['Lands about', eta ? clock(eta) : ''], ['Flown', f.path.length > 1 ? mi(f.flown) : ''], ['To go', left != null ? num(Math.round(left)) + ' miles' : ''], ['Highest so far', f.top ? num(f.top) + ' ft' : '']]; }),
         f.from ? h('p', '', (f.sure ? 'Seen taking off from ' : 'From ') + f.from.name + (f.to ? ', going to ' + f.to.name + '.' : '. Where it is going is not known.')) : null,
+        f.board && /^[A-Z0-9]{2}\d{1,4}$/.test(f.number || '') ? button('Other days and codeshares', function (e) { var b = e.currentTarget; b.disabled = true; b.textContent = 'Looking';
+          get('/radar/flight/' + f.number, 25000).then(function (d) { if (d.board) showDays(d.board); else ui.toast('The board does not list ' + f.number, 'err'); }).catch(function (e2) { ui.toast(e2.message, 'err'); }).then(function () { b.disabled = false; b.textContent = 'Other days and codeshares'; }); }) : null,
         chart(f.path.map(function (p) { return [p[0], p[3]]; }), 'ft')];
     }, Aircraft: function () {
       var a = more && more.aircraft, p = chosen.plane; if (!a) return [h('p', 'ui-dim', 'Loading')];
@@ -649,6 +651,16 @@
     navigator.geolocation.getCurrentPosition(function (g) { me = [g.coords.latitude, g.coords.longitude]; yes(me); }, function (e) { no(e.code === 1 ? 'Location is off for this site. Allow it in the browser\'s settings, then try again.' : e.code === 3 ? 'Finding you took too long. Try again, outside or by a window.' : 'Your phone does not know where it is just now. Check that location is on, then try again.'); }, { timeout: 10000, maximumAge: 60000 });
   }
   $('here').addEventListener('click', function () { locate(function (ll) { map.setView(ll, 10); askPlanes(); askShips(); }, function (why) { ui.toast(why, 'err'); }); });
+  // A flight number's coming days, and the other numbers it is sold under, from the board of the airport it uses.
+  function drawDays(b, page) {
+    var host = $('days-in'); host.textContent = ''; $('days').querySelector('h2').textContent = b.number + (b.airline ? ', ' + b.airline : '');
+    add(host, h('p', '', b.also.length ? 'The same flight is also sold as ' + b.also.join(', ') + '.' : 'Not sold under any other number.'));
+    pages(host, b.days, page, function (n) { drawDays(b, n); }, function (d) {
+      var moved = d.now && d.now !== d.time, when = new Date(d.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+      return add(h('div', 'ui-row two'), add(h('span', 'what', when), h('small', '', [(d.way === 'departure' ? 'Leaves Sydney ' + d.terminal + ' for ' : 'Reaches Sydney ' + d.terminal + ' from ') + d.town, d.status, moved ? 'was ' + d.time : ''].filter(Boolean).join('. '))), h('span', 'end ui-num', moved ? d.now : d.time)); });
+    add(host, h('p', 'ui-dim', 'Sydney time, from Sydney Airport\'s board, which lists about a week.'));
+  }
+  function showDays(b) { drawDays(b, 0); $('days').showModal(); }
   var which = [];   // the boats a search came to, when it was more than one
   function drawWhich(page) { $('which-in').textContent = ''; pages($('which-in'), which, page, drawWhich, function (r) { return line2(r, 'ship', r[0][1] || 'Boat ' + r[0][0], function () { $('which').close(); go('ship', r[0]); }); }); }
   $('find').addEventListener('submit', function (e) {
@@ -658,6 +670,7 @@
       else if (d.plane) { note(''); go('plane', d.plane); }
       else if (d.ships.length === 1) { note(''); go('ship', d.ships[0]); }
       else if (d.ships.length) { note(''); var c2 = [c.lat, c.lng]; which = d.ships.map(function (s) { return [s, s[2], silent(s) ? 'Last heard ' + since(s) : reach(miles(c2, [s[3], s[4]])) + ' away']; }); drawWhich(0); $('which').showModal(); }
+      else if (d.board) { note(''); showDays(d.board); }
       else note(d.route ? (d.route.number || d.route.icao) + ' flies ' + d.route.from.town + ' to ' + d.route.to.town + '. It is not in the air just now, or no receiver can hear it.' : 'Nothing found for ' + q + '.');
     }).catch(function (e2) { note(/Timeout/.test(e2.name) ? 'That took too long. Try again.' : e2.message); });
   });

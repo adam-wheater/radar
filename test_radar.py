@@ -201,6 +201,22 @@ radar._files.clear(); radar.aircraft = lambda h: {"type": "Airbus A-321Neo", "re
 radar._commons = lambda **q: [{"title": "VH-OGF Boeing 767.jpg", "asked": [], "src": "s", "link": "l/old", "by": "", "licence": "", "year": 2010}] if "gsrsearch" in q else [{"title": "a321neo.jpg", "asked": ["a321neo.jpg"], "src": "s", "link": "l/type", "by": "", "licence": "", "year": 2020}]
 radar._commons_ask = lambda q, site="": {"query": {"pages": {"1": {"index": 1, "title": "Airbus A321neo", "pageimage": "a321neo.jpg"}}}}
 p = radar.plane_shot("7c47bd", "A21N"); assert (p["link"], p["other"], p["src"]) == ("l/type", "Airbus A321neo", "type-airbus-a-321neo") and radar.photo(p["src"])[1] == 30, p
+# One number, several callsigns, and the days ahead under any number it is sold by. Another number's days, and a flight nowhere near, are left out
+import importlib.util
+spec = importlib.util.spec_from_file_location("radar_again", radar.__file__); fresh = importlib.util.module_from_spec(spec); spec.loader.exec_module(fresh)   # its own, with nothing stood in for
+syd, mel, lhr = ({"icao": i, "country": c} for i, c in (("YSSY", "Australia"), ("YMML", "Australia"), ("EGLL", "United Kingdom")))
+assert (fresh.number("QLK1548"), fresh.number("RYR1AB"), fresh.calls("QF1548"), fresh.calls("FR101")) == ("QF1548", "", ["QFA1548", "QLK1548"], [])
+seen = []
+def board(url, **k):
+    seen.append(url); day = url.split("date=")[1][:10]
+    one = lambda *numbers: {"flightNumbers": list(numbers), "airline": "Qantas", "destinations": ["Melbourne"], "scheduledDate": day, "scheduledTime": "14:45", "latestTime": "15:10", "terminalNumber": "T3", "status": "Delayed"}
+    return json.dumps({"flightData": [one("QF9999", "NZ9998"), one("QF401")] if day in ("2027-06-02", "2027-06-04") else [one("QF401")]}).encode()
+fresh._get = board; then = 1811894400   # 2 June 2027, midnight UTC
+b = fresh.timetable("QF9999", {"from": syd, "to": mel}, then)
+assert b["number"] == "QF9999" and b["also"] == ["NZ9998"] and [(d["date"], d["now"]) for d in b["days"]] == [("2027-06-02", "15:10"), ("2027-06-04", "15:10")], b
+assert len(seen) == fresh.AHEAD and all("departure" in u and "=domestic" in u for u in seen), "only the way it goes"
+assert fresh.timetable("NZ9998", None, then)["number"] == "QF9999" and len(seen) == 4 * fresh.AHEAD, "what was asked is kept"
+assert fresh.timetable("BA117", {"from": lhr, "to": mel}, then) is None and fresh.timetable("SEVERN", None, then) is None and len(seen) == 4 * fresh.AHEAD, "nobody is asked about a flight that does not use it"
 # The contact goes to the three who ask for one and to nobody else, whatever the address looks like
 named = lambda u: "@" in radar._ua(u)["User-Agent"]
 assert all(map(named, (radar.SEA, "https://api.planespotters.net/pub/x", "https://t.plnspttrs.net/a.jpg", "https://commons.wikimedia.org/w/api.php", "https://upload.wikimedia.org/a.jpg", "https://en.wikipedia.org/w/api.php")))

@@ -91,6 +91,13 @@ def get(url, timeout=8, most=0, data=None):
             maker, model = {"B738": ("Boeing", "737-800"), "B77W": ("Boeing", "777-336ER"), "C152": ("Cessna", "152"), "EC35": ("Airbus Helicopters", "EC135 T2"), "C17": ("Boeing", "C-17A Globemaster III"), "A320": ("Airbus", "A320-214"), "Q4": ("Northrop Grumman", "RQ-4B Global Hawk")}[p[3]]
             return J({"response": {"aircraft": {"manufacturer": maker, "type": model, "registration": p[2], "registered_owner": "", "registered_owner_country_name": "United Kingdom"}}})
         raise gone
+    if host == "vrs-standing-data.adsb.lol":
+        if end == "QLK9999.json":
+            return J({"airport_codes": "YSSY-YMML"})
+        raise gone
+    if host == "www.sydneyairport.com.au":   # QF9999 every other day, sold by two others as well
+        even = int(q["date"][-2:]) % 2 == 0
+        return J({"flightData": [{"flightNumbers": ["QF9999", "NZ9998", "EK9997"], "airline": "Qantas", "destinations": ["Melbourne"], "scheduledDate": q["date"], "scheduledTime": "14:45", "latestTime": "14:45", "terminalNumber": "T3", "status": "On Time"}] if even and q["flightType"] == "departure" and q["terminalType"] == "domestic" else []})
     if host == "api.planespotters.net":
         return J({"photos": [{"thumbnail_large": {"src": "https://t.plnspttrs.net/1/2_280.jpg"}, "link": "https://www.planespotters.net/photo/2/x", "photographer": "P. Spotter"}] if end == "4ca001" else []})
     if host == "t.plnspttrs.net":
