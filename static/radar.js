@@ -238,7 +238,7 @@
   var drawn = 0, cost = 4;
   function pace() { if (quiet) return 3; if (world()) return 1; var c = map.getCenter(), px = 250 * Math.pow(2, map.getZoom() + 8) / (40075016 * Math.cos(c.lat * Math.PI / 180)); return Math.max(turning ? 12 : Date.now() - heard < 1500 ? 20 : 6, Math.min(60, px * 4)); }
   (function tick(t) {
-    requestAnimationFrame(tick); if (document.hidden || hidden || !show.planes || ui.still() || up || t - drawn < Math.max(1000 / pace() - 4, cost * 4)) return;
+    requestAnimationFrame(tick); if (document.hidden || hidden || !show.planes || ui.still() || up || ride || t - drawn < Math.max(1000 / pace() - 4, cost * 4)) return;
     drawn = t; quiet = !!document.querySelector('dialog[open]'); var began = performance.now(); if (!glide()) draw(); cost += (performance.now() - began - cost) * 0.1;
   })(0);
 
@@ -408,7 +408,7 @@
     if (w && w.from != null && w.wind >= 1) mk('path', { d: 'M0-63V-42M-4.5-48 0-42 4.5-48', transform: 'rotate(' + w.from + ')', class: 'wind' });
     return svg;
   }
-  function figures() { (live || []).forEach(function (l) { var n = (l.as || rows)(l.make && l.make()); l.el.replaceWith(n); l.el = n; }); }
+  function figures() { rideSay(); (live || []).forEach(function (l) { var n = (l.as || rows)(l.make && l.make()); l.el.replaceWith(n); l.el = n; }); }
   function chart(pts, unit, cls) {   // [[seconds, value]] as an area, with its highest and the times at each end
     pts = pts.filter(function (p) { return p[1] != null; }); if (pts.length < 3) return null;
     var a = pts[0][0], w = pts[pts.length - 1][0] - a || 1, top = Math.max.apply(null, pts.map(function (p) { return p[1]; })) || 1, d = pts.map(function (p, i) { return (i ? 'L' : 'M') + ((p[0] - a) / w * 100).toFixed(2) + ' ' + (38 - p[1] / top * 36).toFixed(2); }).join('');
@@ -424,8 +424,9 @@
   }
   function bell(name) {
     if (!ADMIN || !chosen || chosen.field) return null; var id = chosen.id, on = watched.some(function (w) { return w.id === id; });
-    return button(on ? 'Stop telling me' : chosen.plane ? 'Tell me when it lands' : chosen.ship[5] > 0.5 ? 'Tell me when it stops' : 'Tell me when it leaves', function () {
-      (on ? send('/radar/watches/' + id, { method: 'DELETE' }) : send('/radar/watches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what: chosen.plane ? 'plane' : 'ship', id: id, name: name }) })).then(function (ws) { watched = ws; list2(); whole(); ui.toast(on ? 'Stopped' : 'Your phone will be told'); }).catch(function (e) { ui.toast(e.message, 'err'); }); });
+    var says = on ? 'Stop telling me' : chosen.plane ? 'Tell me when it lands' : chosen.ship[5] > 0.5 ? 'Tell me when it stops' : 'Tell me when it leaves', b = button('', function () {
+      (on ? send('/radar/watches/' + id, { method: 'DELETE' }) : send('/radar/watches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what: chosen.plane ? 'plane' : 'ship', id: id, name: name }) })).then(function (ws) { watched = ws; list2(); whole(); ui.toast(on ? 'Stopped. Your phone will not be told' : says.replace('Tell me', 'Your phone will be told')); }).catch(function (e) { ui.toast(e.message, 'err'); }); }, 'rd-x rd-bell');
+    b.setAttribute('aria-label', says); b.title = says; b.setAttribute('aria-pressed', String(on)); return b;
   }
   function wind(w) { return w.wind == null ? '' : w.wind < 1 ? 'Calm' : (w.from == null ? 'Variable' : 'From the ' + way(w.from).toLowerCase()) + ', ' + Math.round(w.wind * NM) + ' mph' + (w.gusts ? ', gusting ' + Math.round(w.gusts * NM) : ''); }
 
@@ -487,11 +488,11 @@
     else { name = f[2]; sub = more && more.town ? [more.town, more.country].filter(Boolean).join(', ') : ''; }
     live = []; inn.textContent = '';
     card.dataset.what = chosen.what; var shut = button('', function () { pick(); }, 'rd-x'), title = h('h2', '', p ? null : name), r1 = p ? ROLE[p[14]] : s ? ROLE[s[11]] : null, chip = tag ? h('span', 'rd-tag', tag) : null; shut.setAttribute('aria-label', 'Close'); var aimB = p ? button('', function () { track(!follow); }, 'rd-x rd-aim') : null; if (aimB) { aimB.setAttribute('aria-label', follow ? 'Stop following' : 'Follow'); aimB.setAttribute('aria-pressed', String(follow)); } if (p) { title.setAttribute('aria-label', name); title.appendChild(flaps(name, 'name')); } if (chip) chip.style.background = p && p[12] & 4 ? '#e0201b' : r1 ? r1[0] : '';
-    add(inn, add(h('div', 'rd-head'), add(h('div'), chip, s && s[1] ? hoist(name) : null, f ? h('span', 'rd-code', f[1] || f[0]) : null, title, sub ? h('p', '', sub) : null), aimB, shut));
+    add(inn, add(h('div', 'rd-head'), add(h('div'), chip, s && s[1] ? hoist(name) : null, f ? h('span', 'rd-code', f[1] || f[0]) : null, title, sub ? h('p', '', sub) : null), aimB, bell(name), shut));
     if (p && w && w.from && w.to) { var end = function (e, slot) { var b = button('', function () { go('field', [e.icao, e.code, e.name, e.at[0], e.at[1], 3]); }, 'rd-end'); b.appendChild(flaps(e.code, slot)); b.setAttribute('aria-label', e.name); return add(h('span'), b, h('small', '', e.town)); }, bar = h('div', 'rd-track'); bar.style.setProperty('--done', w.done + '%'); bar.appendChild(h('i')); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', w.done + '% of the way');
       add(inn, add(h('div', 'rd-way'), end(w.from, 'from'), bar, end(w.to, 'to'))); }
     var fb = p ? button(follow ? 'Stop following' : 'Follow', function () { track(!follow); }, follow ? 'btn' : 'btn btn-primary') : null;
-    var acts = add(h('div', 'rd-do'), fb, line && line.path.length > 1 ? button(p ? 'Whole flight' : 'Whole trail', fit) : null, bell(name), f && towers && towers.atc.some(function (t) { return t.icao === f[0]; }) ? button('Hear the tower', function () { listen(towers.atc.filter(function (t) { return t.icao === f[0]; })[0]); }, 'btn btn-primary') : null); if (p || s) { var fig = big(); live.push({ el: fig, as: big }); inn.appendChild(fig); } if (acts.children.length) inn.appendChild(acts);
+    var acts = add(h('div', 'rd-do'), fb, p && !(p[12] & 8) ? button('Ride along', rideOn, 'btn') : null, line && line.path.length > 1 ? button(p ? 'Whole flight' : 'Whole trail', fit) : null, f && towers && towers.atc.some(function (t) { return t.icao === f[0]; }) ? button('Hear the tower', function () { listen(towers.atc.filter(function (t) { return t.icao === f[0]; })[0]); }, 'btn btn-primary') : null); if (p || s) { var fig = big(); live.push({ el: fig, as: big }); inn.appendChild(fig); } if (acts.children.length) inn.appendChild(acts);
     var panes = PANES[chosen.what], seg = h('div', 'ui-seg'), pane = h('div', 'rd-pane'); seg.setAttribute('role', 'tablist');
     Object.keys(panes).forEach(function (n) { var b = button(n, function () { tab = n; whole(); }, ''); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === n)); seg.appendChild(b); });
     pane.setAttribute('role', 'tabpanel'); panes[tab]().forEach(function (e) { if (e) pane.appendChild(e); }); add(inn, seg, pane); inn.scrollTop = top; settle(); uncover();
@@ -629,9 +630,9 @@
   function sunIs(ms) { var s = sunAt([0, 0], ms), z = Math.sin(s.el * RAD), n = Math.cos(s.el * RAD) * Math.cos(s.az * RAD), e = Math.cos(s.el * RAD) * Math.sin(s.az * RAD); return { dec: Math.asin(n) / RAD, lon: Math.atan2(e, z) / RAD }; }   // the place it is straight over: from 0, 0 its three directions are the Earth's own
   function sunAt(ll, ms) { var d = ms / 864e5 - 10957.5, g = (357.529 + 0.98560028 * d) * RAD, l = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD, e = 23.439 * RAD; return risen(Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)) / RAD, Math.asin(Math.sin(e) * Math.sin(l)) / RAD, ll, ms); }
   var LIGHT3 = [[-14, [4, 7, 20], [10, 18, 48], [24, 36, 78], [7, 12, 18]], [-6, [14, 22, 66], [58, 48, 118], [226, 110, 96], [12, 16, 26]], [0, [44, 74, 146], [150, 116, 168], [255, 164, 96], [28, 34, 40]], [10, [32, 104, 196], [92, 164, 232], [186, 224, 248], [40, 66, 54]]];   // the sun's height, and the colours at the top, half way, at the horizon and of the ground
-  function skyNow() {   // worked out again every ten seconds: none of it moves faster than that
-    if (night3 && Date.now() - night3.when < 10000 && night3.at === up.at) return night3; var ms = Date.now(), sun = sunAt(up.at, ms), i = 0; while (i < 2 && sun.el > LIGHT3[i + 1][0]) i++; var a = LIGHT3[i], b = LIGHT3[i + 1], t = Math.max(0, Math.min(1, (sun.el - a[0]) / (b[0] - a[0]))), stars = {}; Object.keys(STARS).forEach(function (k) { var p = risen(STARS[k][0] * 15, STARS[k][1], up.at, ms); if (p.el > -2) stars[k] = p; });
-    return night3 = { when: ms, at: up.at, sun: sun, stars: stars, dark: Math.max(0, Math.min(1, (-sun.el - 4) / 8)), hues: [1, 2, 3, 4].map(function (n) { return 'rgb(' + a[n].map(function (v, j) { return Math.round(v + (b[n][j] - v) * t); }).join() + ')'; }) };
+  function skyNow(ll) {   // worked out again every ten seconds: none of it moves faster than that
+    if (night3 && Date.now() - night3.when < 10000 && Math.abs(night3.at[0] - ll[0]) + Math.abs(night3.at[1] - ll[1]) < 0.5) return night3; var ms = Date.now(), sun = sunAt(ll, ms), i = 0; while (i < 2 && sun.el > LIGHT3[i + 1][0]) i++; var a = LIGHT3[i], b = LIGHT3[i + 1], t = Math.max(0, Math.min(1, (sun.el - a[0]) / (b[0] - a[0]))), stars = {}; Object.keys(STARS).forEach(function (k) { var p = risen(STARS[k][0] * 15, STARS[k][1], ll, ms); if (p.el > -2) stars[k] = p; });
+    return night3 = { when: ms, at: ll, sun: sun, stars: stars, dark: Math.max(0, Math.min(1, (-sun.el - 4) / 8)), hues: [1, 2, 3, 4].map(function (n) { return 'rgb(' + a[n].map(function (v, j) { return Math.round(v + (b[n][j] - v) * t); }).join() + ')'; }) };
   }
   function paintStars(now, spot) {
     if (now.sun.el > -3) { var s = spot(now.sun.az, now.sun.el); if (s) { var glow = sc.createRadialGradient(s.x, s.y, 0, s.x, s.y, 150); glow.addColorStop(0, 'rgba(255,250,225,1)'); glow.addColorStop(0.13, 'rgba(255,240,190,.95)'); glow.addColorStop(0.17, 'rgba(255,214,140,.4)'); glow.addColorStop(1, 'rgba(255,190,110,0)'); sc.fillStyle = glow; sc.fillRect(s.x - 150, s.y - 150, 300, 300); } }
@@ -645,7 +646,7 @@
     var r = Math.min(2, window.devicePixelRatio || 1), w = sky.clientWidth, t = sky.clientHeight; if (skyPen.width !== Math.round(w * r) || skyPen.height !== Math.round(t * r)) { skyPen.width = Math.round(w * r); skyPen.height = Math.round(t * r); }
     sc.setTransform(r, 0, 0, r, 0, 0); sc.clearRect(0, 0, w, t); var k = up.scale = Math.max(w, t) / 2 / Math.tan(WIDE / 2 * RAD), at = pose();
     var spot = function (az, el) { var v = aim(az, el), z = dot(v, at.ahead); return z < 0.1 ? null : { x: w / 2 + dot(v, at.right) / z * k, y: t / 2 - dot(v, at.top) / z * k, off: Math.acos(Math.min(1, z)) / RAD }; };
-    if ($('sky-cam').hidden) { var gx = at.right[2] / k, gy = -at.top[2] / k, slope = Math.max(1e-9, Math.hypot(gx, gy)); sc.save(); sc.translate(w / 2, t / 2); sc.rotate(Math.atan2(gy, gx)); var now = skyNow(), low1 = -at.ahead[2] / slope, air = sc.createLinearGradient(low1, 0, low1 + k * 1.1, 0); air.addColorStop(0, now.hues[2]); air.addColorStop(0.3, now.hues[1]); air.addColorStop(1, now.hues[0]); sc.fillStyle = air; sc.fillRect(low1 - 1, -1e5, 2e5, 2e5); sc.fillStyle = now.hues[3]; sc.fillRect(-1e5, -1e5, 1e5 + low1, 2e5); sc.restore(); sc.textAlign = 'center'; sc.textBaseline = 'middle'; paintStars(now, spot); }   // the ground: the horizon is a straight line on a flat picture
+    if ($('sky-cam').hidden) { var gx = at.right[2] / k, gy = -at.top[2] / k, slope = Math.max(1e-9, Math.hypot(gx, gy)); sc.save(); sc.translate(w / 2, t / 2); sc.rotate(Math.atan2(gy, gx)); var now = skyNow(up.at), low1 = -at.ahead[2] / slope, air = sc.createLinearGradient(low1, 0, low1 + k * 1.1, 0); air.addColorStop(0, now.hues[2]); air.addColorStop(0.3, now.hues[1]); air.addColorStop(1, now.hues[0]); sc.fillStyle = air; sc.fillRect(low1 - 1, -1e5, 2e5, 2e5); sc.fillStyle = now.hues[3]; sc.fillRect(-1e5, -1e5, 1e5 + low1, 2e5); sc.restore(); sc.textAlign = 'center'; sc.textBaseline = 'middle'; paintStars(now, spot); }   // the ground: the horizon is a straight line on a flat picture
     // The horizon with the points of the compass, and two fainter lines a third and two thirds of the way up.
     [[0, 'rgba(255,255,255,.75)', 1.5], [30, 'rgba(255,255,255,.18)', 1], [60, 'rgba(255,255,255,.18)', 1]].forEach(function (l) { sc.beginPath(); var pen = false; for (var a = 0; a <= 360; a += 3) { var p = spot(a, l[0]); if (!p) { pen = false; continue; } if (pen) sc.lineTo(p.x, p.y); else sc.moveTo(p.x, p.y); pen = true; } sc.strokeStyle = l[1]; sc.lineWidth = l[2]; sc.stroke(); });
     sc.textAlign = 'center'; sc.textBaseline = 'middle'; ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach(function (n, i) { var p = spot(i * 45, 0); if (!p) return; sc.font = (n.length < 2 ? '700 24px ' : '600 16px ') + '"Barlow Condensed", system-ui, sans-serif'; sc.fillStyle = n.length < 2 ? SIGN : '#fff'; sc.fillText(n, p.x, p.y + 20); });
@@ -702,6 +703,113 @@
   skyPen.addEventListener('pointerup', function (e) { var p = pull; pull = null; if (!p || p.far > 6 || !up) return; var hit = up.all.filter(function (o) { return o.on; }).map(function (o) { return { o: o, d: Math.min(Math.hypot(o.on.x - e.clientX, o.on.y - e.clientY), Math.hypot(o.on.x - e.clientX, o.on.y + 40 - e.clientY)) }; }).sort(function (a, b) { return a.d - b.d; })[0]; if (hit && hit.d < 36) open1(hit.o); });
   skyPen.addEventListener('pointercancel', function () { pull = null; });
   document.addEventListener('keydown', function (e) { if (!up) return; var k = { ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[e.key]; if (e.key === 'Escape') shutSky(); else if (k && e.target === skyPen) { e.preventDefault(); swing(k[0], k[1]); } });
+
+  // ---------- ride along: the ground tilted away under the plane, as if from just behind it ----------
+  // Everything in it is in one space, in pixels of the ground's own map: x to the right, y away from you, z up. The browser tilts the two maps
+  // (a sharp one round the plane, a coarse one ahead of it out to the haze, neither ever reaching behind you, which a browser may not draw) and `onto` puts what is painted over them in the same place.
+  var ride = null, rideBox = $('ride'), rp = $('ride-pen').getContext('2d'), DEEP = 900, NEAR = 900, FAR4 = 3600, SMALL = window.devicePixelRatio >= 2 ? 0.5 : 1;   // SMALL: the ground is laid at half size and stretched, which is half the work. A phone is dense enough that nothing is lost
+  // A plane as flat faces, two units long, nose at y = 1: [[points], colour, outside of something round]. Built once for each sort.
+  var frames = {};
+  function frame(p) {
+    var four = /^(A38|B74|A34|C17|A124|IL76|IL96)/.test(p[3]), sort = p[12] & 2 ? 'copter' : p[11] === 6 ? 'jet' : p[11] === 1 || /^(C1[5-8]|C20|P28|PA|SR2|DA4|DV2)/.test(p[3]) ? 'light' : four ? 'four' : 'two'; if (frames[sort]) return frames[sort];
+    var out = [], WHITE = [238, 241, 246], WING = [188, 197, 210], DARK = [40, 48, 62], FIN = null;   // no colour of its own: the colour of its height
+    var round = function (rings, hue, n) { n = n || 12; for (var i = 0; i < rings.length - 1; i++) for (var k = 0; k < n; k++) { var at2 = function (r, j) { var t = j / n * 2 * Math.PI; return [(r[3] || 0) + Math.sin(t) * r[1], r[0], (r[2] || 0) + Math.cos(t) * r[1]]; }, a = rings[i], b = rings[i + 1]; out.push([[at2(a, k), at2(a, k + 1), at2(b, k + 1), at2(b, k)], typeof hue === 'function' ? hue(i, k, n) : hue, true]); } };
+    var both = function (pts, hue) { out.push([pts, hue]); out.push([pts.map(function (q) { return [-q[0], q[1], q[2]]; }), hue]); };
+    var pod = function (x, y, z, r) { [x, -x].forEach(function (v) { round([[y, r * 0.8, z, v], [y - 0.03, r, z, v], [y - 0.15, r, z, v], [y - 0.24, r * 0.6, z, v]], function (i) { return i ? FIN : DARK; }, 9); out.push([[0, 1, 2, 3, 4, 5, 6, 7].map(function (j) { var t = j / 8 * 2 * Math.PI; return [v + Math.sin(t) * r * 0.8, y, z + Math.cos(t) * r * 0.8]; }), DARK]); }); };
+    var glass = function (from, to2) { return function (i, k, n) { return i >= from && i < to2 && (k < 2 || k >= n - 2) ? DARK : WHITE; }; };
+    if (sort === 'copter') {
+      round([[0.62, 0.03, -0.05], [0.5, 0.15, -0.03], [0.25, 0.21, 0], [-0.05, 0.2, 0.02], [-0.28, 0.1, 0.06], [-0.95, 0.03, 0.1]], glass(0, 2)); out.push([[[0, -0.86, 0.08], [0, -1, 0.34], [0, -1.08, 0.34], [0, -1.02, 0.08]], FIN]); both([[0.16, 0.4, -0.27], [0.19, 0.4, -0.27], [0.19, -0.3, -0.27], [0.16, -0.3, -0.27]], DARK);
+    } else if (sort === 'jet') {
+      round([[1, 0.01], [0.8, 0.05], [0.5, 0.085], [0, 0.11], [-0.6, 0.11], [-0.85, 0.075]], glass(1, 2)); both([[0.08, 0.3, 0], [0.62, -0.5, 0], [0.62, -0.62, 0], [0.08, -0.6, 0]], WING); both([[0.07, -0.6, 0], [0.34, -0.88, 0], [0.34, -0.98, 0], [0.07, -0.86, 0]], WING); both([[0.05, -0.45, 0.08], [0.13, -0.76, 0.38], [0.13, -0.9, 0.38], [0.05, -0.8, 0.08]], FIN);
+    } else if (sort === 'light') {
+      round([[0.72, 0.03], [0.68, 0.09], [0.4, 0.12], [0.1, 0.14, 0.02], [-0.2, 0.11, 0.02], [-0.95, 0.03, 0.05]], glass(2, 3)); both([[0.05, 0.34, 0.16], [1.12, 0.28, 0.2], [1.12, 0.06, 0.2], [0.05, 0.02, 0.16]], WING); both([[0.02, -0.76, 0.06], [0.4, -0.8, 0.06], [0.4, -0.97, 0.06], [0.02, -0.98, 0.06]], WING); out.push([[[0, -0.66, 0.07], [0, -0.88, 0.36], [0, -1, 0.36], [0, -0.98, 0.06]], FIN]);
+    } else {
+      round([[1, 0.012, -0.03], [0.97, 0.045, -0.022], [0.92, 0.074, -0.012], [0.86, 0.092, -0.004], [0.76, 0.104], [0.3, 0.106], [-0.45, 0.106], [-0.7, 0.085, 0.02], [-0.9, 0.045, 0.05], [-1, 0.016, 0.065]], glass(1, 3));
+      both([[0.08, 0.34, -0.05], [0.4, 0.09, -0.025], [0.98, -0.26, 0.05], [0.98, -0.36, 0.05], [0.42, -0.14, -0.025], [0.08, -0.2, -0.05]], WING); both([[0.98, -0.26, 0.05], [1.02, -0.36, 0.17], [1.02, -0.42, 0.17], [0.98, -0.36, 0.05]], FIN);
+      both([[0.04, -0.72, 0.05], [0.37, -0.93, 0.08], [0.37, -1.01, 0.08], [0.04, -0.93, 0.05]], WING); out.push([[[0, -0.6, 0.1], [0, -0.7, 0.16], [0, -0.92, 0.44], [0, -1.04, 0.44], [0, -0.96, 0.07]], FIN]); pod(0.34, 0.3, -0.12, 0.056); if (four) pod(0.63, 0.1, -0.09, 0.05);
+    }
+    return frames[sort] = { sort: sort, faces: out, tips: sort === 'copter' ? [0.2, 0.1, 0] : sort === 'jet' ? [0.62, -0.55, 0] : sort === 'light' ? [1.12, 0.17, 0.2] : [1.02, -0.38, 0.17] };
+  }
+  function onto(x, y, z) {   // from that space to the screen, and how much smaller for being further off. Nothing if it is behind you
+    var s = ride.sin, c = ride.cos, deep = y * s - z * c, k = DEEP / (DEEP + deep); return deep < -DEEP + 60 ? null : [ride.cx + x * k, ride.cy - (y * c + z * s) * k, k, deep];
+  }
+  function lie(ll) {   // a place on the ground, as x and y from the plane
+    var m = ride.per, e = (((ll[1] - ride.ll[1] + 540) % 360 + 360) % 360 - 180) * 111320 * Math.cos(ride.ll[0] * RAD) / m, n = (ll[0] - ride.ll[0]) * 110574 / m, a = ride.look * RAD; return [e * Math.cos(a) - n * Math.sin(a), e * Math.sin(a) + n * Math.cos(a)];
+  }
+  function ground(el, coarse) {   // one of the two maps, moved along under it
+    var m = L.map(el, { zoomControl: false, attributionControl: false, dragging: false, keyboard: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, fadeAnimation: false, zoomAnimation: false, trackResize: false }), scale = (coarse ? 2 : 1) * SMALL, mid = null, at2 = null;
+    L.tileLayer('/radar/tile/sat/{z}/{x}/{y}', { maxZoom: 18, minNativeZoom: 3, maxNativeZoom: 17, updateWhenIdle: false, keepBuffer: 1 }).addTo(m);
+    return { gone: function () { m.remove(); }, go: function (ll, z, look) { var on = coarse ? 1650 : 0, x = Math.sin(look * RAD) * on, y = -Math.cos(look * RAD) * on, q = m.project(ll, z).add([x, y]); if (coarse) { z--; q = q.divideBy(2); } if (at2 !== z || !mid || Math.hypot(q.x - mid.x, q.y - mid.y) > 90) { m.setView(m.unproject(q, z), z, { animate: false }); at2 = z; mid = m.project(m.getCenter(), z); } el.style.transform = 'translate3d(' + (x * SMALL).toFixed(2) + 'px,' + (y * SMALL).toFixed(2) + 'px,0) scale(' + scale + ') translate3d(' + (mid.x - q.x).toFixed(2) + 'px,' + (mid.y - q.y).toFixed(2) + 'px,0)'; } };
+  }
+  function rideOn() {
+    if (!chosen || !chosen.plane) return; if (!follow) track(true); rideBox.hidden = false; document.body.classList.add('riding');
+    ride = { near: ground($('ride-near')), far: ground($('ride-far'), true), orbit: 0, tilt: 67, zoom: 0, roll: 0, pitch: 0, high: null, ft: null, look: null, then: 0, told: 0, began: performance.now() }; rideBox.classList.remove('plain'); rideSay(); $('ride-pen').focus({ preventScroll: true }); requestAnimationFrame(rideStep);
+  }
+  function rideOff() { if (!ride) return; ride.near.gone(); ride.far.gone(); ['ride-near', 'ride-far'].forEach(function (id) { var e = $(id), n = e.cloneNode(false); n.className = ''; n.removeAttribute('style'); e.replaceWith(n); }); ride = null; rideBox.hidden = true; document.body.classList.remove('riding'); map.invalidateSize(); easing = 0; draw(); }
+  function rideSay() {   // the words and figures over it
+    if (!ride || !chosen || !chosen.plane) return; var p = chosen.plane, w = more && more.flight, c = chosen.cockpit || {}, name = w && /^[A-Z0-9]{2}\d{1,4}$/.test(w.number || '') ? w.number : p[1] || p[2] || 'Unknown plane', host = $('ride-name'), old = (Date.now() - at) / 1000 + p[13];
+    if (host.dataset.t !== name) { host.dataset.t = name; host.textContent = ''; host.setAttribute('aria-label', name); host.appendChild(flaps(name, 'ride')); }
+    var left = w && w.to ? miles(dead(p), w.to.at) : null; $('ride-way').textContent = w && w.from && w.to ? w.from.town + ' to ' + w.to.town + (left != null ? ', ' + num(Math.round(left)) + ' miles to go' : '') : more && more.aircraft && more.aircraft.type || p[3];
+    $('ride-over').textContent = old > 60 ? 'Not heard for ' + Math.round(old / 60) + ' min. It is out of range, or down.' : c.over || ''; var f = $('ride-figs'); f.textContent = ''; f.appendChild(big());
+  }
+  function rideStep(t) {
+    if (!ride) return; requestAnimationFrame(rideStep); if (document.hidden) return; if (!chosen || !chosen.plane) { rideOff(); return; }
+    var p = chosen.plane, r = ride, w = rideBox.clientWidth, tallR = rideBox.clientHeight, dt = Math.min(0.1, (t - r.then) / 1000 || 0.016), ease = 1 - Math.exp(-dt * 1.6), down1 = p[12] & 8, to2 = nose(p) || 0; r.then = t;
+    r.ll = dead(p); r.look = to2 + r.orbit; var banked = chosen.cockpit && chosen.cockpit.roll || 0, climb = p[9] && p[7] > 40 ? Math.atan(p[9] / (p[7] * 101.3)) / RAD : 0; r.roll += (banked - r.roll) * ease; r.pitch += (Math.max(-14, Math.min(14, climb * 1.6)) - r.pitch) * ease; var ft3 = down1 ? 0 : p[6] || 0; r.ft = r.ft == null ? ft3 : r.ft + (ft3 - r.ft) * ease;
+    var z = Math.max(9, Math.min(17, (r.ft < 1500 ? 15 : r.ft < 6000 ? 14 : r.ft < 18000 ? 13 : 12) + r.zoom)); r.per = 40075016 * Math.cos(r.ll[0] * RAD) / Math.pow(2, z + 8); r.up = down1 ? 9 : 26 + 125 * Math.min(1, r.ft / 38000);
+    r.cx = w / 2; r.cy = tallR * (w < tallR ? 0.63 : 0.7); r.sin = Math.sin(r.tilt * RAD); r.cos = Math.cos(r.tilt * RAD);
+    var fl = $('ride-floor'), sc3 = $('ride-scene'); sc3.style.perspectiveOrigin = r.cx + 'px ' + r.cy + 'px'; fl.style.left = r.cx + 'px'; fl.style.top = r.cy + 'px'; fl.style.transform = 'rotateX(' + r.tilt.toFixed(2) + 'deg) scale(' + 1 / SMALL + ')'; $('ride-turn').style.transform = 'rotate(' + (-r.look).toFixed(3) + 'deg)';
+    r.slow = (r.slow || 0.02) * 0.98 + dt * 0.02; if (r.slow > 0.045 && t - r.began > 4000) rideBox.classList.add('plain');   // a phone that cannot keep up gets it simpler: no soft edge, fewer dots
+    r.near.go(r.ll, z, r.look); r.far.go(r.ll, z, r.look); ridePaint(p, w, tallR);
+    if (t - r.told > 1000) { r.told = t; rideSay(); glide(); }
+  }
+  function ridePaint(p, w, tallR) {
+    var r = ride, d = rideBox.classList.contains('plain') ? 1 : Math.min(2, window.devicePixelRatio || 1), pen3 = $('ride-pen'); if (pen3.width !== Math.round(w * d) || pen3.height !== Math.round(tallR * d)) { pen3.width = Math.round(w * d); pen3.height = Math.round(tallR * d); } rp.setTransform(d, 0, 0, d, 0, 0); rp.clearRect(0, 0, w, tallR);
+    var now = skyNow(r.ll), level = r.cy - DEEP * r.cos / r.sin, dark = now.dark, hue = function (s, a) { return s.replace('rgb', 'rgba').replace(')', ',' + a + ')'); };
+    if (rideBox.dataset.sky !== now.hues[2]) { rideBox.dataset.sky = now.hues[2]; rideBox.style.background = 'linear-gradient(' + now.hues[2] + ' 45%, #38402f 65%)'; }   // past the edge of the ground there is only haze
+    if (now.sun.el < 4) { rp.fillStyle = 'rgba(3,7,24,' + (0.5 * Math.max(0, Math.min(1, (4 - now.sun.el) / 14))).toFixed(3) + ')'; rp.fillRect(0, level, w, tallR); }   // evening and night fall on the ground too
+    var sky3 = rp.createLinearGradient(0, level - Math.max(260, level), 0, level); sky3.addColorStop(0, now.hues[0]); sky3.addColorStop(0.62, now.hues[1]); sky3.addColorStop(1, now.hues[2]); rp.fillStyle = sky3; rp.fillRect(0, 0, w, Math.max(0, level + 1));
+    rp.save(); rp.beginPath(); rp.rect(0, 0, w, Math.max(0, level)); rp.clip(); rp.textAlign = 'center'; rp.textBaseline = 'middle'; var was = sc; sc = rp; paintStars(now, function (az, el) { var a = (az - r.look) * RAD, e = el * RAD, y = Math.cos(a) * Math.cos(e), z = Math.sin(e), deep = y * r.sin - z * r.cos; return deep < 0.12 ? null : { x: r.cx + Math.sin(a) * Math.cos(e) / deep * DEEP, y: r.cy - (y * r.cos + z * r.sin) / deep * DEEP }; }); sc = was; rp.restore();
+    var haze = rp.createLinearGradient(0, level, 0, level + 230); haze.addColorStop(0, hue(now.hues[2], 1)); haze.addColorStop(0.36, hue(now.hues[2], 0.96)); haze.addColorStop(0.6, hue(now.hues[2], 0.42)); haze.addColorStop(1, hue(now.hues[2], 0)); rp.fillStyle = haze; rp.fillRect(0, level, w, 230);
+    // Where it has been, at the height it was, falling to the ground where the ground is
+    var lift = function (ft) { return ft == null ? r.up : 26 + 125 * Math.min(1.2, Math.max(0, ft) / 38000); }, pts = line && !line.sea ? line.path.slice(-160).filter(function (q) { return Math.abs(q[0] - r.ll[0]) < 4; }) : []; rp.lineCap = 'round'; rp.lineJoin = 'round';
+    var ribbon = pts.map(function (q) { var g = lie(q); return { q: Math.hypot(g[0], g[1]) < FAR4 ? onto(g[0], g[1], lift(q[2])) : null, ft: q[2] }; }).concat([{ q: onto(0, 0, r.up), ft: p[6] }]);
+    for (var i = 0; i < ribbon.length - 1; i++) { var a = ribbon[i].q, b = ribbon[i + 1].q; if (!a || !b) continue; [[9, 0.2], [2.6, 0.95]].forEach(function (x) { rp.globalAlpha = x[1] * Math.min(1, b[2] * 1.4); rp.lineWidth = Math.max(0.8, x[0] * b[2]); rp.strokeStyle = band(ribbon[i + 1].ft); rp.beginPath(); rp.moveTo(a[0], a[1]); rp.lineTo(b[0], b[1]); rp.stroke(); }); } rp.globalAlpha = 1;
+    var tags = []; fields.forEach(function (f) { var g = lie([f[3], f[4]]), q = Math.hypot(g[0], g[1]) < FAR4 && onto(g[0], g[1], 0); if (q && q[1] > level + 24) tags.push({ q: q, f: f }); });
+    seen('ships').forEach(function (o) { var g = lie([o[3], o[4]]), q = Math.hypot(g[0], g[1]) < NEAR * 1.6 && onto(g[0], g[1], 0); if (q) tags.push({ q: q, s: o, g: g }); });
+    seen('planes').forEach(function (o) { if (o[0] === p[0] || o[12] & 8) return; var g = lie(dead(o)), q = Math.hypot(g[0], g[1]) < FAR4 && onto(g[0], g[1], lift(o[6])); if (q) tags.push({ q: q, p: o, foot: onto(g[0], g[1], 0), g: g }); });
+    tags.sort(function (x, y) { return y.q[3] - x.q[3]; }); var self = false, took = [[r.cx - 100, r.cy - r.up * r.sin - 50, r.cx + 100, r.cy + 20]];
+    tags.forEach(function (o) { if (!self && o.q[3] < -r.up * r.cos) { self = true; body(p, now); } rideOther(o, took); }); if (!self) body(p, now);
+  }
+  function rideOther(o, took) {   // another plane, at its own height with a thread to the ground, or the sign of an airport
+    var q = o.q; if (q[0] < -40 || q[0] > rideBox.clientWidth + 40) return; if (o.f) { var c0 = ctx; ctx = rp; label({ x: q[0], y: q[1] }, o.f[1] || o.f[0], false); ctx = c0; return; }
+    if (o.s) { var bow = o.s[5] > 0.5 ? ((o.s[6] || 0) - ride.look) * RAD : 0, tip1 = onto(o.g[0] + Math.sin(bow) * 40, o.g[1] + Math.cos(bow) * 40, 0); rp.save(); rp.translate(q[0], q[1]); rp.scale(q[2] * 0.95, q[2] * 0.5); if (tip1) rp.rotate(Math.atan2(tip1[0] - q[0], (q[1] - tip1[1]) * 1.9)); rp.lineWidth = 2; rp.strokeStyle = 'rgba(8,14,26,.8)'; rp.stroke(craft(o.s)); rp.fillStyle = crew[o.s[0]] ? crew[o.s[0]].hue : ROLE[o.s[11]] ? ROLE[o.s[11]][0] : '#3fe0c5'; rp.fill(craft(o.s)); rp.restore(); return; }   // a boat, flat on the water
+    var k = Math.max(0.5, Math.min(1.7, q[2] * 1.5)), ahead = nose(o.p) == null ? 0 : (nose(o.p) - ride.look) * RAD, tip = onto(o.g[0] + Math.sin(ahead) * 40, o.g[1] + Math.cos(ahead) * 40, 0), c = ROLE[o.p[14]] ? ROLE[o.p[14]][0] : tint(o.p); if (o.foot) { rp.strokeStyle = 'rgba(255,255,255,.3)'; rp.lineWidth = 1; rp.beginPath(); rp.moveTo(q[0], q[1]); rp.lineTo(o.foot[0], o.foot[1]); rp.stroke(); }
+    rp.save(); rp.translate(q[0], q[1]); if (tip && o.foot) { rp.scale(1, 0.62); rp.rotate(Math.atan2(tip[0] - o.foot[0], (o.foot[1] - tip[1]) / 0.62)); } rp.scale(k, k); rp.lineWidth = 2; rp.strokeStyle = 'rgba(8,14,26,.85)'; rp.stroke(shape(o.p)); rp.fillStyle = c; rp.fill(shape(o.p)); rp.restore();
+    var name = o.p[1] || o.p[2]; rp.font = '700 13px "Barlow Condensed", system-ui, sans-serif'; var wide = rp.measureText(name).width, b = [q[0] - wide / 2 - 4, q[1] - 31, q[0] + wide / 2 + 4, q[1] - 14]; if (!name || q[2] < 0.24 || took.some(function (x) { return b[0] < x[2] && b[2] > x[0] && b[1] < x[3] && b[3] > x[1]; })) return; took.push(b); rp.textAlign = 'center'; rp.textBaseline = 'middle'; rp.lineWidth = 3; rp.strokeStyle = 'rgba(6,9,16,.8)'; rp.strokeText(name, q[0], q[1] - 22); rp.fillStyle = '#fff'; rp.fillText(name, q[0], q[1] - 22);
+  }
+  function body(p, now) {   // the plane itself: turned, tipped and banked as it is, lit by the sun where that is
+    var r = ride, f = frame(p), size1 = Math.min(rideBox.clientWidth, 560) * (f.sort === 'light' || f.sort === 'copter' ? 0.17 : 0.21), yaw = -r.orbit * RAD, cr = Math.cos(r.roll * RAD), sr = Math.sin(r.roll * RAD), cq = Math.cos(r.pitch * RAD), sq = Math.sin(r.pitch * RAD), ca = Math.cos(yaw), sa = Math.sin(yaw);
+    var turn3 = function (q) { var x = q[0] * cr + q[2] * sr, z = q[2] * cr - q[0] * sr, y = q[1] * cq - z * sq; z = q[1] * sq + z * cq; return [(x * ca + y * sa) * size1, (y * ca - x * sa) * size1, z * size1]; };
+    var up3 = now.sun.el > 0, sunA = ((up3 ? now.sun.az : -40 + r.look) - r.look) * RAD, sunE = (up3 ? Math.max(18, now.sun.el) : 60) * RAD, light = [Math.sin(sunA) * Math.cos(sunE), Math.cos(sunA) * Math.cos(sunE), Math.sin(sunE)], far3 = Math.min(1.6, 1 / Math.tan(sunE)) * r.up, dim3 = 1 - 0.5 * now.dark, own = tint(p).match(/\d+/g); own = own && own.length === 3 ? own.map(Number) : [255, 198, 26];
+    rp.fillStyle = 'rgba(0,3,12,' + (0.42 - 0.2 * Math.min(1, r.ft / 38000)).toFixed(2) + ')'; rp.beginPath(); f.faces.forEach(function (g) { var pts = g[0].map(function (q) { var v = turn3(q); return onto(v[0] - light[0] / Math.cos(sunE) * far3, v[1] - light[1] / Math.cos(sunE) * far3, 0); }); if (pts.some(function (q) { return !q; })) return; var turnsBack = 0; pts.forEach(function (q, i) { var n = pts[(i + 1) % pts.length]; turnsBack += q[0] * n[1] - n[0] * q[1]; }); if (turnsBack < 0) pts.reverse(); pts.forEach(function (q, i) { if (i) rp.lineTo(q[0], q[1]); else rp.moveTo(q[0], q[1]); }); rp.closePath(); }); rp.fill();   // all wound one way, so where two lie over each other the shadow is no darker
+    f.faces.map(function (g) {
+      var v = g[0].map(turn3), a = v[0], b = v[1], c = v[v.length - 1], n = [0, 1, 2].map(function (i) { var j = (i + 1) % 3, k = (i + 2) % 3; return (b[j] - a[j]) * (c[k] - a[k]) - (b[k] - a[k]) * (c[j] - a[j]); }), len = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(function (x) { return x / len; });
+      var pts = v.map(function (q) { return onto(q[0], q[1], q[2] + r.up); }), lit = g[2] ? -dot(n, light) : Math.abs(dot(n, light)), deep = 0; pts.forEach(function (q) { deep += q ? q[3] : 0; });
+      return { pts: pts, deep: deep / pts.length, hue: (g[1] || own).map(function (x) { return Math.round(Math.min(255, x * (0.5 + 0.56 * Math.max(0, lit)) * dim3)); }) };
+    }).filter(function (g) { return g.pts.every(Boolean); }).sort(function (a, b) { return b.deep - a.deep; }).forEach(function (g) { rp.beginPath(); g.pts.forEach(function (q, i) { if (i) rp.lineTo(q[0], q[1]); else rp.moveTo(q[0], q[1]); }); rp.closePath(); rp.fillStyle = rp.strokeStyle = 'rgb(' + g.hue.join() + ')'; rp.lineWidth = 0.7; rp.fill(); rp.stroke(); });
+    if (f.sort === 'copter') { var hub = turn3([0, 0.08, 0.26]), spinA = performance.now() / 90, blur = []; for (var i = 0; i < 24; i++) { var t = i / 24 * 2 * Math.PI, v = turn3([Math.sin(t) * 0.95, 0.08 + Math.cos(t) * 0.95, 0.27]); blur.push(onto(v[0], v[1], v[2] + r.up)); } rp.beginPath(); blur.forEach(function (q, i) { if (i) rp.lineTo(q[0], q[1]); else rp.moveTo(q[0], q[1]); }); rp.closePath(); rp.fillStyle = 'rgba(225,232,245,.16)'; rp.fill(); rp.strokeStyle = 'rgba(20,26,38,.8)'; rp.lineWidth = 2.4; hub = onto(hub[0], hub[1], hub[2] + r.up); [0, 1, 2, 3].forEach(function (i) { var t = spinA + i * Math.PI / 2, v = turn3([Math.sin(t) * 0.93, 0.08 + Math.cos(t) * 0.93, 0.27]), q = onto(v[0], v[1], v[2] + r.up); rp.beginPath(); rp.moveTo(hub[0], hub[1]); rp.lineTo(q[0], q[1]); rp.stroke(); }); }
+    // Its lights: red on the left, green on the right, and the white flash
+    var flash = !ui.still() && !calm.matches && performance.now() % 1300 < 70; [[-1, '255,70,60'], [1, '70,255,140']].forEach(function (s) { var v = turn3([f.tips[0] * s[0], f.tips[1], f.tips[2]]), q = onto(v[0], v[1], v[2] + r.up); if (!q) return; var g = rp.createRadialGradient(q[0], q[1], 0, q[0], q[1], flash ? 26 : 11), a = 0.35 + 0.65 * now.dark; g.addColorStop(0, flash ? 'rgba(255,255,255,.95)' : 'rgba(' + s[1] + ',' + a + ')'); g.addColorStop(1, flash ? 'rgba(255,255,255,0)' : 'rgba(' + s[1] + ',0)'); rp.fillStyle = g; rp.fillRect(q[0] - 26, q[1] - 26, 52, 52); });
+  }
+  $('ride-shut').addEventListener('click', rideOff);
+  [['ride-in', 1], ['ride-out', -1]].forEach(function (x) { $(x[0]).addEventListener('click', function () { if (ride) ride.zoom = Math.max(-3, Math.min(3, ride.zoom + x[1])); }); });
+  // Dragging goes round it, and up and over it. Letting go leaves it there; two taps go back behind.
+  var tow = null, rideGrab = $('ride-pen'); rideGrab.addEventListener('pointerdown', function (e) { tow = { x: e.clientX, y: e.clientY }; rideGrab.setPointerCapture(e.pointerId); });
+  function lean(dx, dy) { if (!ride) return; ride.orbit = ((ride.orbit + dx + 540) % 360 + 360) % 360 - 180; ride.tilt = Math.max(25, Math.min(77, ride.tilt - dy)); }
+  rideGrab.addEventListener('pointermove', function (e) { if (!tow) return; lean((e.clientX - tow.x) * 0.35, (e.clientY - tow.y) * 0.2); tow.x = e.clientX; tow.y = e.clientY; }); ['pointerup', 'pointercancel'].forEach(function (n) { rideGrab.addEventListener(n, function () { tow = null; }); });
+  rideGrab.addEventListener('dblclick', function () { if (ride) { ride.orbit = 0; ride.tilt = 67; } });
+  document.addEventListener('keydown', function (e) { if (!ride) return; var k = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (e.key === 'Escape') rideOff(); else if (k && e.target === rideGrab) { e.preventDefault(); lean(k[0], k[1]); } });
 
   // ---------- hearing the tower: YouTube's own player, loaded only when one is picked ----------
   var towers = null;

@@ -13,6 +13,7 @@ Look up, wonder what that is, find out in two taps. Then the same for the boat o
 | Ask only while somebody is looking | the feeds are run by volunteers | collecting all day |
 | One canvas over the map | hundreds of moving things, smooth on a phone | an element for each plane |
 | Say what is not known | a wrong route or photo is worse than none | showing the best guess as fact |
+| Ride along is the browser's own tilt and one canvas | no 3D library, works in Safari, a phone keeps up | WebGL and a megabyte of library |
 | One process, one folder, SQLite | easy to run, easy to move | a database server, a queue |
 | Signs nobody in | whatever you already use will do it better | accounts of its own |
 

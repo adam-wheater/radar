@@ -68,6 +68,14 @@
   <div class="rd-sky-foot"><p class="rd-note" id="sky-say" role="status"></p><button class="btn btn-primary" type="button" id="sky-pick" hidden></button></div>
 </section>
 
+<section class="rd-ride" id="ride" aria-label="Riding along with the plane" hidden>
+  <div class="rd-scene" id="ride-scene"><div id="ride-floor"><div id="ride-turn"><div id="ride-far"></div><div id="ride-near"></div></div></div></div>
+  <canvas id="ride-pen" tabindex="0" role="application" aria-label="The plane from behind. The arrow keys go round it."></canvas>
+  <div class="rd-ride-top"><div><h2 id="ride-name"></h2><p id="ride-way"></p></div><button class="rd-x" type="button" id="ride-shut" aria-label="Close"></button></div>
+  <div class="rd-ride-zoom"><button class="rd-x" type="button" id="ride-in" aria-label="Closer to the ground">+</button><button class="rd-x" type="button" id="ride-out" aria-label="Further from the ground">&minus;</button></div>
+  <div class="rd-ride-foot"><p id="ride-over"></p><div id="ride-figs"></div><small>Pictures of the ground: Esri. Drag to go round it.</small></div>
+</section>
+
 {% if admin %}{% call sheet("mine", "My flights") %}
   <form class="rd-add" id="mine-add"><label>Flight number<input id="mine-no" required maxlength="8" placeholder="QF1" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><label>Day it leaves<input id="mine-day" type="date" required></label><button class="btn btn-primary" id="mine-go">Add</button></form>
   <div id="mine-in"></div>

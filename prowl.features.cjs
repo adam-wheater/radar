@@ -34,6 +34,12 @@ module.exports = [
     proof: [{ count: '.rd-aim[aria-pressed="true"]', is: 1 }, { visible: ".rd-big" }, { visible: '.rd-head h2[aria-label="FR101"]' }],
   },
   {
+    name: "You can ride along behind a plane, over the ground it is over",
+    where: "Radar, a plane's card, Ride along",
+    steps: [...find("EI-AAA"), { waitFor: ".rd-way" }, { click: '.rd-do button:text-is("Ride along")' }, { waitFor: "#ride-near .leaflet-tile-loaded" }, { wait: 1200 }],
+    proof: [{ visible: "#ride-pen" }, { visible: '#ride-name[aria-label="FR101"]' }, { visible: "#ride-figs .rd-big" }, { count: "#ride-far .leaflet-tile-loaded", min: 4 }],
+  },
+  {
     name: "The whole flight is fitted into the map that is left clear",
     where: "Radar, a plane's card, Whole flight",
     steps: [...find("EI-AAA"), { waitFor: ".rd-way" }, { click: '.rd-do button:text-is("Whole flight")' }, { wait: 1200 }],
@@ -162,8 +168,8 @@ module.exports = [
   {
     name: "The phone can be told when a plane lands",
     where: "Radar, a plane's card, Tell me when it lands",
-    steps: [...find("G-STBA"), { waitFor: ".rd-in :text('No free photo found'), .rd-shot img" }, { click: 'button:has-text("Tell me when it lands")' }, { wait: 800 }],
-    proof: [{ noText: "Tell me when it lands" }],
+    steps: [...find("G-STBA"), { waitFor: ".rd-in :text('No free photo found'), .rd-shot img" }, { click: 'button[aria-label="Tell me when it lands"]' }, { wait: 800 }],
+    proof: [{ count: '.rd-bell[aria-pressed="true"]', is: 1 }, { count: 'button[aria-label="Stop telling me"]', is: 1 }],
   },
   {
     name: "A flight number that is not in the air shows its coming days and codeshares",
