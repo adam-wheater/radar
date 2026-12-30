@@ -47,7 +47,8 @@
   setInterval(function () { if (rain && !document.hidden) wet(true); }, 6e5);
   map.setView(kept.view ? kept.view.slice(0, 2) : HOME, kept.view ? kept.view[2] : 8);
   if (kept.rain) wet(true);
-  map.on('moveend', function () { var c = map.getCenter().wrap(); keep({ view: [+c.lat.toFixed(3), +c.lng.toFixed(3), map.getZoom()] }); });
+  function saveView() { if (gliding) return; var c = map.getCenter().wrap(); keep({ view: [+c.lat.toFixed(3), +c.lng.toFixed(3), map.getZoom()] }); }
+  var gliding = false; map.on('moveend', saveView);   // gliding: the map is being moved a pixel at a time under a followed plane
 
   // ---------- which ones ----------
   var LINER = /^[A-Z]{3}\d/, KINDS = {
@@ -89,7 +90,12 @@
   $('b-filter').addEventListener('click', function () { $('filter').showModal(); }); marks();
 
   // ---------- where things are now ----------
-  function dead(p, since) {   // a plane carried on from its last fix, for up to a minute. `since`: when that was, if not the map's own last answer
+  // A new answer never lands quite where the plane had been carried to. The difference is let out over a second and a half, so it glides and does not jump.
+  var slips = {};
+  function slip(p) { var e = slips[p[0]], k = e ? 1 - (Date.now() - e[3]) / 1500 : 0; return k > 0 ? [e[0], e[1], e[2]].map(function (v) { return v * k * k * (3 - 2 * k); }) : null; }
+  function dead(p, since) { var q = carried(p, since), e = !since && slip(p); return e ? [q[0] + e[0], q[1] + e[1]] : q; }
+  function nose(p) { var e = p[8] != null && slip(p); return e ? p[8] + e[2] : p[8]; }
+  function carried(p, since) {   // from its last fix, for up to a minute. `since`: when that was, if not the map's own last answer
     var s = Math.min(60, (Date.now() - (since || at)) / 1000 + p[13]); if (!p[7] || p[8] == null || p[12] & 8) return [p[4], p[5]];
     var d = p[7] * s / 3600 / 60, a = p[8] * Math.PI / 180; return [p[4] + d * Math.cos(a), p[5] + d * Math.sin(a) / Math.cos(p[4] * Math.PI / 180)];
   }
@@ -124,7 +130,7 @@
   map.on('zoomend moveend resize', function () { hidden = false; pen.style.visibility = ''; place(); draw(); });
   function xy(ll) { return map.latLngToLayerPoint(ll).subtract(origin); }
   function badge(ll, role, r, on) { var p = xy(ll); ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fillStyle = ROLE[role][0]; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke(); if (on) lock(p.x, p.y); }
-  function plainFirst(i) { return function (a, b) { return (a[i] ? 1 : 0) - (b[i] ? 1 : 0); }; }   // so one with a role is never under one without
+  function plainFirst(i) { var n = function (x) { return chosen && chosen.id === x[0] ? 2 : x[i] ? 1 : 0; }; return function (a, b) { return n(a) - n(b); }; }   // so one with a role is never under one without, and the one picked is over them all
   function mark(path, ll, turn, size, fill, on) {
     var p = xy(ll); if (p.x < -20 || p.y < -20 || p.x > pen.width || p.y > pen.height) return;
     ctx.save(); ctx.translate(p.x, p.y);
@@ -147,7 +153,7 @@
       else for (var i = 0; i < line.path.length - 1;) { var c = band(line.path[i + 1][2]), j = i + 1; while (j < line.path.length - 1 && band(line.path[j + 1][2]) === c) j++; var leg = line.path.slice(i, j + 1); if (dim) { ctx.globalAlpha = 0.22; strokes(leg, c, 12); ctx.globalAlpha = 1; } strokes(leg, c, 3.5); i = j; }   // the colour of the height it was at
       if (chosen && chosen.plane && line.path.length) strokes([line.path[line.path.length - 1], dead(chosen.plane)], tint(chosen.plane), 3);
     }
-    if (turning) quiet = !!document.querySelector('dialog[open]'); if (turning) beamAt = (beam.getAnimations()[0] ? beam.getAnimations()[0].currentTime : 0) % 5000 * 0.072;
+    if (turning) beamAt = (beam.getAnimations()[0] ? beam.getAnimations()[0].currentTime : 0) % 5000 * 0.072;
     if (z >= 6 && planes.length < 700) seen('planes').forEach(function (p) {   // where it has really been since this page has been watching, fading out behind it
       var t = tails[p[0]]; if (!t || t.length < 2 || p[12] & 8 || chosen && chosen.id === p[0]) return; var pts = t.concat([dead(p)]), c = tint(p), n = pts.length;
       [[0, 0.16], [Math.floor(n / 3), 0.3], [Math.floor(n * 2 / 3), 0.6]].forEach(function (x, i, all) { ctx.globalAlpha = x[1]; strokes(pts.slice(x[0], i < 2 ? all[i + 1][0] + 1 : n), c, 1.4 + i * 0.6); }); ctx.globalAlpha = 1;
@@ -165,9 +171,9 @@
     if (racing && chosen && crew[chosen.id]) { var named = xy([chosen.ship[3], chosen.ship[4]]); named.y += 28; label(named, crew[chosen.id][1], true); }   // a colour each, and the name of the one picked
     seen('planes').slice().sort(plainFirst(14)).forEach(function (p) {
       ping(dead(p), ROLE[p[14]] ? ROLE[p[14]][0] : tint(p), 13 * k);
-      var on = chosen && chosen.id === p[0]; if (ROLE[p[14]] && !(p[12] & 12)) { badge(dead(p), p[14], 13.5 * k, on); return mark(shape(p), dead(p), p[8], k * 0.85, '#fff'); }
+      var on = chosen && chosen.id === p[0]; if (ROLE[p[14]] && !(p[12] & 12)) { badge(dead(p), p[14], 13.5 * k, on); return mark(shape(p), dead(p), nose(p), k * 0.85, '#fff'); }
       if (p[12] & 4) { var sos = xy(dead(p)); ctx.beginPath(); ctx.arc(sos.x, sos.y, 17 * k, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#ff3b30'; ctx.stroke(); }
-      mark(shape(p), dead(p), p[8], k * (p[11] === 5 ? 1.2 : p[11] === 1 ? 0.8 : 1), p[12] & 4 ? '#ff3b30' : tint(p), on); });
+      mark(shape(p), dead(p), nose(p), k * (p[11] === 5 ? 1.2 : p[11] === 1 ? 0.8 : 1), p[12] & 4 ? '#ff3b30' : tint(p), on); });
     if (line) line.ends.forEach(function (e) { label(xy(e), e[2], true); });
     if (me) { var q = xy(me); ctx.beginPath(); ctx.arc(q.x, q.y, 6, 0, 7); ctx.fillStyle = '#2f7bff'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }
@@ -186,8 +192,13 @@
     [1, 2, 3, 4].forEach(function (n) { var e = h('i'), d = 2 * n * step / per; if (d > Math.max(s.x, s.y) * 1.1) return; e.style.width = e.style.height = d + 'px'; if (d / 2 < s.y / 2 - (PHONE.matches ? 110 : 40)) e.appendChild(h('span', '', +(n * step).toPrecision(3) + (n * step === 1 ? ' mile' : ' miles'))); host.appendChild(e); });
   }
   map.on('zoomend resize', rings); rings(); scope(); if (document.fonts) document.fonts.ready.then(function () { draw(); });
-  var beats = 0;
-  setInterval(function () { if (!document.hidden && show.planes && !ui.still() && (turning && planes.length + ships.length < 250 || ++beats % 2)) { draw(); if (follow && chosen && chosen.plane) map.panTo(dead(chosen.plane), { animate: false }); } }, 125);
+  // As many pictures a second as the fastest plane needs to seem to glide at this zoom, and no more, so a phone stays cool. A slow one is given longer between them.
+  var drawn = 0, cost = 4;
+  function pace() { if (quiet) return 3; var c = map.getCenter(), px = 250 * Math.pow(2, map.getZoom() + 8) / (40075016 * Math.cos(c.lat * Math.PI / 180)); return Math.max(turning ? 12 : Date.now() - heard < 1500 ? 20 : 6, Math.min(60, px * 4)); }
+  (function tick(t) {
+    requestAnimationFrame(tick); if (document.hidden || hidden || !show.planes || ui.still() || up || t - drawn < Math.max(1000 / pace() - 4, cost * 4)) return;
+    drawn = t; quiet = !!document.querySelector('dialog[open]'); var began = performance.now(); if (!glide()) draw(); cost += (performance.now() - began - cost) * 0.1;
+  })(0);
 
   // ---------- asking ----------
   function send(url, o, ms) { return fetch(url, Object.assign({ credentials: 'same-origin', cache: 'no-cache', signal: AbortSignal.timeout(ms || 15000) }, o)).then(function (r) {
@@ -221,7 +232,9 @@
       var c = map.getCenter().wrap(), far = map.distance(c, map.getBounds().getNorthEast()) / 1852, want = only.planes.join(), far1 = only.planes.map(function (n) { return FAR[n]; }).filter(Boolean).join();
       return get('/radar/planes?lat=' + c.lat.toFixed(3) + '&lon=' + c.lng.toFixed(3) + '&nm=' + Math.ceil(far) + (chosen && chosen.plane ? '&on=' + chosen.id : '') + (far1 ? '&only=' + far1 : '')).then(function (d) {
         if (want !== only.planes.join()) return; fetched.planes = want;   // the filter was changed while this was on its way
-        planes = d.planes; heardOnce = true; at = Date.now() - (d.now - d.at) * 1000;
+        var were = {}, now1 = Date.now(); planes.forEach(function (p) { were[p[0]] = dead(p).concat(nose(p)); });
+        planes = d.planes; heardOnce = true; at = now1 - (d.now - d.at) * 1000; slips = {};
+        planes.forEach(function (p) { var w = were[p[0]], q = w && carried(p); if (w && Math.abs(w[0] - q[0]) < 0.05 && Math.abs(w[1] - q[1]) < 0.08) slips[p[0]] = [w[0] - q[0], w[1] - q[1], p[8] == null || w[2] == null ? 0 : ((w[2] - p[8] + 540) % 360 + 360) % 360 - 180, now1]; });
         var was = Date.now() - heard < 30000 ? tails : {}; heard = Date.now(); tails = {}; planes.forEach(function (p) { var t = was[p[0]] || [], l = t[t.length - 1]; if (!l || l[0] !== p[4] || l[1] !== p[5]) t = t.concat([[p[4], p[5]]]).slice(-36); tails[p[0]] = t; });
         state('Live', 'green'); mapNote(far > d.reach * 1.15 ? 'Planes within ' + Math.round(d.reach * NM) + ' miles of the middle. Zoom in for the rest.' : show.ships ? short : '');
         if (chosen && chosen.plane) { var p = planes.filter(function (x) { return x[0] === chosen.id; })[0]; if (p) { chosen.plane = p; chosen.cockpit = d.cockpit; figures(); } }
@@ -282,7 +295,7 @@
   // ---------- the card ----------
   var card = $('card'), inn = $('card-in'), more = null, tab = '', live = null;   // live: the lists of figures that change, by a function that makes them again
   function pick(what, x, go) {
-    chosen = x ? { what: what, id: x[0], plane: what === 'plane' ? x : null, ship: what === 'ship' ? x : null, field: what === 'field' ? x : null } : null; follow = false; more = null; line = null; tab = 'Now'; live = []; said = {}; scope();
+    chosen = x ? { what: what, id: x[0], plane: what === 'plane' ? x : null, ship: what === 'ship' ? x : null, field: what === 'field' ? x : null } : null; follow = false; panned = false; more = null; line = null; tab = 'Now'; live = []; said = {}; scope();
     card.hidden = !x; size = 'peek'; if (!x) { settle(); draw(); return; } whole(); draw(); var id = x[0], mine = function () { return chosen && chosen.id === id; };
     if (what === 'plane') { get('/radar/plane/' + id + '?cs=' + encodeURIComponent(x[1]) + '&lat=' + x[4] + '&lon=' + x[5], 25000).then(function (d) { if (!mine()) return; more = d; var f = d.flight; line = { path: f.path.map(function (t) { return [t[1], t[2], t[3]]; }), ahead: f.to ? arc(dead(chosen.plane), f.to.at) : null, ends: [f.from, f.to].filter(Boolean).map(function (e) { return e.at.concat(e.code); }) }; whole(); draw(); if (d.look) look(id, x[3]); }).catch(function () {}); askPlanes(); }
     if (what === 'ship') voyage(1);
@@ -352,7 +365,10 @@
     return add(box, svg, add(h('div', 'rd-axis'), h('span', '', w > 100000 ? day(a) : clock(a)), h('span', '', 'Highest ' + num(Math.round(top * 10) / 10) + ' ' + unit), h('span', '', w > 100000 ? day(a + w) : clock(a + w))));
   }
   function picture(src, link, by, alt) { var a = out(link, ''), im = h('img'); a.className = 'rd-shot'; im.src = src; im.alt = alt; im.addEventListener('error', function () { a.remove(); }); return add(a, im, h('small', '', by)); }
-  function fit() { if (!line) return; if (PHONE.matches) { size = 'peek'; settle(true); } var pts = line.path.concat(line.ahead || []).concat(line.ends); if (pts.length > 1) { follow = false; map.fitBounds(pts.map(function (p) { return [p[0], p[1]]; }), { paddingTopLeft: [30, 130], paddingBottomRight: [PHONE.matches ? 75 : 30, PHONE.matches ? tall('peek') + 50 : 40] }); } }
+  function fit() {
+    if (!line) return; var pts = line.path.concat(line.ahead || []).concat(line.ends); if (pts.length < 2) return; follow = false; panned = true; if (PHONE.matches) to('slim'); whole();
+    var c = clear(), m = map.getSize(); map.fitBounds(pts.map(function (p) { return [p[0], p[1]]; }), { paddingTopLeft: [c.l + 30, c.t + 30], paddingBottomRight: [30, m.y - c.b + 30] });
+  }
   function bell(name) {
     if (!ADMIN || !chosen || chosen.field) return null; var id = chosen.id, on = watched.some(function (w) { return w.id === id; });
     return button(on ? 'Stop telling me' : chosen.plane ? 'Tell me when it lands' : chosen.ship[5] > 0.5 ? 'Tell me when it stops' : 'Tell me when it leaves', function () {
@@ -417,55 +433,70 @@
     else if (s) { tag = s[11] === 'rescue' ? 'Lifeboat or rescue' : s[11] === 'police' ? 'Police or patrol' : s[11] ? 'Navy' : ''; name = s[1] || 'Boat ' + s[0]; sub = [s[2] || 'Boat', more && more.ship && more.ship.flag].filter(Boolean).join(', '); }
     else { name = f[2]; sub = more && more.town ? [more.town, more.country].filter(Boolean).join(', ') : ''; }
     live = []; inn.textContent = '';
-    card.dataset.what = chosen.what; var shut = button('', function () { pick(); }, 'rd-x'), title = h('h2', '', p ? null : name), r1 = p ? ROLE[p[14]] : s ? ROLE[s[11]] : null, chip = tag ? h('span', 'rd-tag', tag) : null; shut.setAttribute('aria-label', 'Close'); if (p) { title.setAttribute('aria-label', name); title.appendChild(flaps(name, 'name')); } if (chip) chip.style.background = p && p[12] & 4 ? '#e0201b' : r1 ? r1[0] : '';
-    add(inn, add(h('div', 'rd-head'), add(h('div'), chip, s && s[1] ? hoist(name) : null, f ? h('span', 'rd-code', f[1] || f[0]) : null, title, sub ? h('p', '', sub) : null), shut));
+    card.dataset.what = chosen.what; var shut = button('', function () { pick(); }, 'rd-x'), title = h('h2', '', p ? null : name), r1 = p ? ROLE[p[14]] : s ? ROLE[s[11]] : null, chip = tag ? h('span', 'rd-tag', tag) : null; shut.setAttribute('aria-label', 'Close'); var aimB = p ? button('', function () { track(!follow); }, 'rd-x rd-aim') : null; if (aimB) { aimB.setAttribute('aria-label', follow ? 'Stop following' : 'Follow'); aimB.setAttribute('aria-pressed', String(follow)); } if (p) { title.setAttribute('aria-label', name); title.appendChild(flaps(name, 'name')); } if (chip) chip.style.background = p && p[12] & 4 ? '#e0201b' : r1 ? r1[0] : '';
+    add(inn, add(h('div', 'rd-head'), add(h('div'), chip, s && s[1] ? hoist(name) : null, f ? h('span', 'rd-code', f[1] || f[0]) : null, title, sub ? h('p', '', sub) : null), aimB, shut));
     if (p && w && w.from && w.to) { var end = function (e, slot) { var b = button('', function () { go('field', [e.icao, e.code, e.name, e.at[0], e.at[1], 3]); }, 'rd-end'); b.appendChild(flaps(e.code, slot)); b.setAttribute('aria-label', e.name); return add(h('span'), b, h('small', '', e.town)); }, bar = h('div', 'rd-track'); bar.style.setProperty('--done', w.done + '%'); bar.appendChild(h('i')); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', w.done + '% of the way');
       add(inn, add(h('div', 'rd-way'), end(w.from, 'from'), bar, end(w.to, 'to'))); }
-    var fb = p ? button(follow ? 'Stop following' : 'Follow', function () { follow = !follow; fb.textContent = follow ? 'Stop following' : 'Follow'; if (follow) map.panTo(dead(chosen.plane)); }) : null;
+    var fb = p ? button(follow ? 'Stop following' : 'Follow', function () { track(!follow); }, follow ? 'btn' : 'btn btn-primary') : null;
     var acts = add(h('div', 'rd-do'), fb, line && line.path.length > 1 ? button(p ? 'Whole flight' : 'Whole trail', fit) : null, bell(name), f && towers && towers.atc.some(function (t) { return t.icao === f[0]; }) ? button('Hear the tower', function () { listen(towers.atc.filter(function (t) { return t.icao === f[0]; })[0]); }, 'btn btn-primary') : null); if (p || s) { var fig = big(); live.push({ el: fig, as: big }); inn.appendChild(fig); } if (acts.children.length) inn.appendChild(acts);
     var panes = PANES[chosen.what], seg = h('div', 'ui-seg'), pane = h('div', 'rd-pane'); seg.setAttribute('role', 'tablist');
     Object.keys(panes).forEach(function (n) { var b = button(n, function () { tab = n; whole(); }, ''); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === n)); seg.appendChild(b); });
-    pane.setAttribute('role', 'tabpanel'); panes[tab]().forEach(function (e) { if (e) pane.appendChild(e); }); add(inn, seg, pane); inn.scrollTop = top; settle(); if (!follow) uncover();
+    pane.setAttribute('role', 'tabpanel'); panes[tab]().forEach(function (e) { if (e) pane.appendChild(e); }); add(inn, seg, pane); inn.scrollTop = top; settle(); uncover();
   }
-  // ---------- on a phone the card is a panel over the map: down, half way, or all the way up ----------
-  var size = 'peek', grip = $('grip'), stage = card.parentNode;
-  function tall(w) { var s = stage.clientHeight, seg = inn.querySelector('.ui-seg'), low = grip.offsetHeight + (seg ? seg.offsetTop - inn.offsetTop + 4 : 150); return w === 'peek' ? Math.min(low, s * 0.6) : w === 'half' ? Math.max(low, s * 0.55) : s - 66; }
+  // ---------- on a phone the card is a panel over the map: a strip, down, half way, or all the way up ----------
+  var SIZES = ['slim', 'peek', 'half', 'full'], size = 'peek', grip = $('grip'), stage = card.parentNode, signs = document.querySelector('.rd-top');
+  function low(w) {   // what shows at a size is part of its height, so it is measured at that size
+    var was = card.dataset.size; card.dataset.size = w; var e = inn.querySelector(w === 'slim' ? '.rd-big' : '.ui-seg') || inn.querySelector('.rd-head'), n = grip.offsetHeight + (e ? e.offsetTop - inn.offsetTop + (w === 'slim' || !e.matches('.ui-seg') ? e.offsetHeight + 12 : 4) : 150); card.dataset.size = was; return n;
+  }
+  function tall(w) { var s = stage.clientHeight; return w === 'full' ? s - 66 : w === 'half' ? Math.max(low('peek'), s * 0.55) : Math.min(low(w), s * 0.6); }
   function settle(now) {   // to its size, with the map's own buttons kept just above it
-    card.dataset.size = size;   // first: what shows at this size is part of its height
-    var on = PHONE.matches && !card.hidden, t = on ? tall(size) : 0; card.style.height = on ? size === 'peek' ? 'calc(' + t + 'px + env(safe-area-inset-bottom))' : t + 'px' : ''; stage.style.setProperty('--panel', (size === 'full' ? 0 : t) + 'px'); if (now) card.getBoundingClientRect();
-    grip.setAttribute('aria-expanded', String(size !== 'peek'));
+    var on = PHONE.matches && !card.hidden, t = on ? tall(size) : 0; card.dataset.size = size; card.style.height = on ? size === 'slim' || size === 'peek' ? 'calc(' + t + 'px + env(safe-area-inset-bottom))' : t + 'px' : ''; stage.style.setProperty('--panel', (size === 'full' ? 0 : t) + 'px'); if (now) card.getBoundingClientRect();
+    grip.setAttribute('aria-expanded', String(size === 'half' || size === 'full')); stage.classList.toggle('tracking', follow && on && size === 'slim');
   }
-  function resize(d) { var order = ['peek', 'half', 'full'], i = order.indexOf(size) + d; if (i < 0) { pick(); return; } size = order[Math.min(2, i)]; if (size === 'peek') inn.scrollTop = 0; settle(); }
+  function to(n) { if (n === size) { settle(); return; } size = n; if (n === 'slim' || n === 'peek') inn.scrollTop = 0; settle(); if (chosen && !panned) aimAt(spot()); }
+  // The middle of the map is not the middle of what can be seen of it: the signs are over the top and the card over the foot, or down one side.
+  function clear() {
+    var s = map.getSize(), on = !card.hidden, phone = PHONE.matches, top = stage.classList.contains('tracking') ? 24 : signs.offsetTop + signs.offsetHeight;
+    return { l: on && !phone ? card.offsetLeft + card.offsetWidth : 0, r: s.x, t: top, b: s.y - (on && phone ? tall(size === 'full' ? 'half' : size) : 70) };
+  }
+  var easing = 0, panned = false;   // panned: moved by hand since this one was picked, so it is left where it was put
+  function off(ll) { var c = clear(), q = map.latLngToContainerPoint(ll); return [Math.round(q.x - (c.l + c.r) / 2), Math.round(q.y - (c.t + c.b) / 2)]; }
+  function aimAt(ll) { var d = off(ll), calm1 = ui.still() || calm.matches; if (!d[0] && !d[1]) return; easing = Date.now() + (calm1 ? 0 : 450); map.panBy(d, { animate: !calm1, duration: 0.4 }); }
+  function glide() {   // the map is moved along under a followed plane, a pixel at a time. True if that has drawn it
+    if (!follow || !chosen || !chosen.plane || Date.now() < easing) return false; var d = off(spot()); if (!d[0] && !d[1]) return false; gliding = true; map.panBy(d, { animate: false }); gliding = false; return true;
+  }
+  function track(on) { follow = on; panned = false; to(on && PHONE.matches ? 'slim' : size === 'slim' ? 'peek' : size); if (on) aimAt(spot()); whole(); }
+  function resize(d) { var i = SIZES.indexOf(size) + d; if (i < 0) { pick(); return; } to(SIZES[Math.min(3, i)]); }
   var held = null;
   function hold(e) { if (!PHONE.matches || e.button !== 0 || (e.target !== grip && e.target.closest('button, a'))) return; held = { y: e.clientY, from: card.offsetHeight, at: e.timeStamp, id: e.pointerId, moved: false }; }
   function drag(e) { if (!held || e.pointerId !== held.id) return; var up = held.y - e.clientY; if (!held.moved && Math.abs(up) < 5) return; if (!held.moved) { held.moved = true; card.classList.add('held'); try { card.setPointerCapture(e.pointerId); } catch (x) {} } card.style.height = Math.max(40, Math.min(tall('full'), held.from + up)) + 'px'; }
   function drop(e) {   // to the nearest size, or on to the next one if it was flicked
     if (!held || e.pointerId !== held.id) return; var g = held, up = g.y - e.clientY, fast = Math.abs(up) / Math.max(1, e.timeStamp - g.at) > 0.5; held = null; card.classList.remove('held'); if (!g.moved) return; grip.dataset.dragged = '1'; setTimeout(function () { delete grip.dataset.dragged; }, 50);
     if (e.type === 'pointercancel') { settle(); return; } if (fast) { resize(up > 0 ? 1 : -1); return; }
-    var tallNow = g.from + up, order = ['peek', 'half', 'full']; if (tallNow < tall('peek') * 0.55) { pick(); return; } size = order.sort(function (a, b) { return Math.abs(tall(a) - tallNow) - Math.abs(tall(b) - tallNow); })[0]; if (size === 'peek') inn.scrollTop = 0; settle();
+    var tallNow = g.from + up, near = {}; if (tallNow < tall('slim') * 0.6) { pick(); return; } SIZES.forEach(function (n) { near[n] = Math.abs(tall(n) - tallNow); }); to(SIZES.slice().sort(function (a, b) { return near[a] - near[b]; })[0]);
   }
-  card.addEventListener('pointerdown', function (e) { if (e.target === grip || size === 'peek' || e.target.closest('.rd-head')) hold(e); }); card.addEventListener('pointermove', drag); card.addEventListener('pointerup', drop); card.addEventListener('pointercancel', drop);
-  grip.addEventListener('click', function () { if (!grip.dataset.dragged) { if (size === 'full') { size = 'peek'; inn.scrollTop = 0; settle(); } else resize(1); } });
+  card.addEventListener('pointerdown', function (e) { if (e.target === grip || size === 'slim' || size === 'peek' || e.target.closest('.rd-head')) hold(e); }); card.addEventListener('pointermove', drag); card.addEventListener('pointerup', drop); card.addEventListener('pointercancel', drop);
+  grip.addEventListener('click', function () { if (!grip.dataset.dragged) { if (size === 'full') to('peek'); else resize(1); } });
   grip.addEventListener('keydown', function (e) { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); resize(e.key === 'ArrowUp' ? 1 : -1); } });
   window.addEventListener('resize', function () { settle(); });
   // Choosing a tab on a panel that is down brings it up: the tabs are at its edge.
-  inn.addEventListener('click', function (e) { if (PHONE.matches && size === 'peek' && e.target.closest('[role=tab]')) { size = 'half'; settle(); } });
+  inn.addEventListener('click', function (e) { if (PHONE.matches && size === 'slim' && !e.target.closest('button, a') && !grip.dataset.dragged) to('peek'); });   // a tap on the strip opens it
+  inn.addEventListener('click', function (e) { if (PHONE.matches && size === 'peek' && e.target.closest('[role=tab]')) to('half'); });
   // What sits under the map on a wide screen goes behind More on a phone, where there is no under.
   PHONE.addEventListener('change', function () { settle(); map.invalidateSize(); }); settle();
   $('b-more').addEventListener('click', function () { $('more').showModal(); });
 
   // A phone's card covers part of the map: move the map so what was picked is not under it.
   function spot() { return chosen.plane ? dead(chosen.plane) : chosen.ship ? [chosen.ship[3], chosen.ship[4]] : [chosen.field[3], chosen.field[4]]; }
-  var moved = '';
-  function uncover() { if (moved === chosen.id) return; var q = map.latLngToContainerPoint(spot()), y = card.offsetTop - 70, side = card.offsetLeft + card.offsetWidth; if (PHONE.matches ? q.y > y : q.x < side + 20) { moved = chosen.id; map.panBy(PHONE.matches ? [0, q.y - y * 0.65] : [q.x - (side + map.getSize().x) / 2, 0], { animate: !ui.still() }); } }
+  function uncover() { if (follow || panned || !chosen || Date.now() < easing) return; var c = clear(), q = map.latLngToContainerPoint(spot()); if (q.x < c.l + 24 || q.x > c.r - 24 || q.y < c.t + 24 || q.y > c.b - 24) aimAt(spot()); }
   map.on('click', function (e) {
     var best = null, near = 24;
     var test = function (what, x, ll, max) { var d = map.latLngToContainerPoint(ll).distanceTo(e.containerPoint); if (d < near && d < (max || 24)) { near = d; best = [what, x]; } };
     fields.forEach(function (f) { test('field', f, [f[3], f[4]], 16); }); seen('ships').forEach(function (s) { test('ship', s, [s[3], s[4]]); }); seen('planes').forEach(function (p) { test('plane', p, dead(p)); });
-    note(''); moved = ''; if (best) pick(best[0], best[1]); else pick();
+    note(''); if (best) pick(best[0], best[1]); else pick();
   });
-  map.on('dragstart', function () { if (follow) { follow = false; if (chosen) whole(); } });
-  function go(what, x) { var pool = what === 'plane' ? planes : what === 'ship' ? ships : fields, now = pool.filter(function (y) { return y[0] === x[0]; })[0] || x; if (now === x) pool.push(x); var i = what === 'plane' ? 4 : 3; moved = ''; map.setView([now[i], now[i + 1]], Math.max(map.getZoom(), what === 'field' ? 11 : 9)); pick(what, now); if ($('more').open) $('more').close(); }
+  map.on('dragstart', function () { panned = true; if (follow) { follow = false; settle(); if (chosen) whole(); } });
+  function go(what, x) { var pool = what === 'plane' ? planes : what === 'ship' ? ships : fields, now = pool.filter(function (y) { return y[0] === x[0]; })[0] || x; if (now === x) pool.push(x); var i = what === 'plane' ? 4 : 3; map.setView([now[i], now[i + 1]], Math.max(map.getZoom(), what === 'field' ? 11 : 9), { animate: false }); pick(what, now); aimAt(spot()); if ($('more').open) $('more').close(); }
 
   // ---------- lists of planes and boats: [[row, who, where]], five at a time ----------
   function line2(r, what, name, fn) { var x = r[0]; return add(button('', fn, 'ui-row two'), add(h('span', 'what', name), h('small', '', [r[1], r[2]].filter(Boolean).join('. '))), h('span', 'end ui-num', what === 'plane' ? (x[6] == null ? '' : num(Math.max(0, x[6])) + ' ft') : x[5] > 0.5 ? x[5].toFixed(1) + ' knots' : 'Still')); }
@@ -707,7 +738,8 @@
     }).catch(function (e2) { note(/Timeout/.test(e2.name) ? 'That took too long. Try again.' : e2.message); });
   });
 
-  place(); var later; map.on('moveend', function () { count(); clearTimeout(later); later = setTimeout(function () { askPlanes(); askShips(); askFields(); }, follow ? 4000 : 400); });
+  place(); var later; map.on('moveend', function () { if (gliding) return; count(); clearTimeout(later); later = setTimeout(function () { askPlanes(); askShips(); askFields(); }, 400); });
+  setInterval(function () { if (document.hidden || !chosen || !chosen.plane) return; if (follow) { saveView(); count(); askFields(); } else uncover(); }, 4000);   // what is new along the way, and one that has flown under the card is brought out
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { askPlanes(); askShips(); } });
   setInterval(askPlanes, 5000); setInterval(askShips, 20000); askPlanes(); askShips(); askFields();
   getTowers().catch(function () {}); if (ADMIN) get('/radar/watches').then(function (ws) { watched = ws; list2(); }).catch(function () {});

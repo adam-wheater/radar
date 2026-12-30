@@ -28,6 +28,18 @@ module.exports = [
     proof: [{ visible: ".rd-shot img" }, { text: "P. Spotter" }, { noText: "Not this one" }],
   },
   {
+    name: "A followed plane stays in sight: the card draws back and the map moves along",
+    where: "Radar, a plane's card, Follow",
+    steps: [...find("EI-AAA"), { waitFor: ".rd-way" }, { click: '.rd-do button:text-is("Follow")' }, { wait: 1500 }],
+    proof: [{ count: '.rd-aim[aria-pressed="true"]', is: 1 }, { visible: ".rd-big" }, { visible: '.rd-head h2[aria-label="FR101"]' }],
+  },
+  {
+    name: "The whole flight is fitted into the map that is left clear",
+    where: "Radar, a plane's card, Whole flight",
+    steps: [...find("EI-AAA"), { waitFor: ".rd-way" }, { click: '.rd-do button:text-is("Whole flight")' }, { wait: 1200 }],
+    proof: [{ visible: ".rd-big" }, { count: '.rd-aim[aria-pressed="false"]', is: 1 }],
+  },
+  {
     name: "Where there is no photo of a plane, one of its type is shown and says so",
     where: "Radar, the card of a plane nobody has photographed",
     steps: [...find("G-CABC"), { waitFor: ".rd-shot img" }],

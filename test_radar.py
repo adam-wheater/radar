@@ -1,6 +1,8 @@
 """radar.py without the internet: reading a plane and a boat, throwing out a wrong route, and asking politely."""
 import json, os, time
 os.environ["RADAR_CONTACT"] = "somebody@example.org"
+import os as _os, tempfile as _tmp
+_os.environ["RADAR_DATA"] = _tmp.mkdtemp(prefix="radar-test-")   # nothing here may read or write the live folder
 import radar
 
 GET = radar._get
@@ -321,6 +323,7 @@ for bad in ("home", "51.5", "91,0", "0,181", "nan,0"):
 
 # my flights: from the board, into the air, onto the ground, and not taken for yesterday's
 import datetime as dt
+radar.MINE = tempfile.mkdtemp() + "/flights.json"   # never the live one
 SYD, MEL = ({"code": c, "icao": i, "name": n, "town": n, "country": "Australia", "at": at} for c, i, n, at in (("SYD", "YSSY", "Sydney", [-33.95, 151.18]), ("MEL", "YMML", "Melbourne", [-37.67, 144.84])))
 LAX = {"code": "LAX", "icao": "KLAX", "name": "Los Angeles", "town": "Los Angeles", "country": "United States", "at": [33.94, -118.4]}
 kept_of = radar.timetable, radar.standing, radar.route, radar._ask, radar.nearest
