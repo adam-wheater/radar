@@ -2,7 +2,7 @@
 
 Live planes and boats on one map, on your own server, in your browser. No accounts, no keys, nothing to pay.
 
-![Planes and boats over the North Sea, with a flight to Katowice picked](docs/desktop.jpg)
+![Planes and boats round Philadelphia, with a climbing flight picked](docs/desktop.jpg)
 
 - **Planes**: where each is now, the whole flight with its route, height, speed, what the autopilot is set to, who runs it, when it was built, and a photo.
 - **The whole world**: zoom right out and every plane in the air is there, with the night side of the Earth in shadow.
@@ -18,7 +18,7 @@ Live planes and boats on one map, on your own server, in your browser. No accoun
 - **Filters** that combine, rain over the map, satellite pictures, and the tower's radio where an airport streams it.
 - Made for a phone first: the map is the whole screen and everything lies over it.
 
-![On a phone: the map, a flight on its split-flap board, and a ship with her name in signal flags](docs/phone.jpg)
+![On a phone: a flight picked, the same flight followed, and riding along behind it](docs/phone.jpg)
 
 ## Install
 

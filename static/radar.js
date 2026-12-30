@@ -255,7 +255,7 @@
   // what the map cannot show.
   var answer = '', limit = '', short = '', stale = '';
   // An empty map looks like a broken one, so when there is nothing to draw it says why, and offers the way to something.
-  var bare = null, heardOnce = false, boatsOnce = false;   // nothing is counted before the first answer
+  var bare = null, heardOnce = false, boatsOnce = false, sea = null;   // nothing is counted before the first answer
   function nothing(inView) {
     bare = null; if (!show.planes || !heardOnce || inView) return; var all = seen('planes'), c = map.getCenter().wrap(), only1 = only.planes.length, WORDS = { Airliners: 'airliners', 'Small planes': 'small planes', Helicopters: 'helicopters', Police: 'police aircraft', 'Air ambulance': 'air ambulances', Coastguard: 'coastguard aircraft', 'Military, worldwide': 'military planes', 'In trouble': 'planes in trouble' }, w = only.planes.map(function (n) { return WORDS[n]; }), what = !w.length ? 'planes' : w.length === 1 ? w[0] : w.slice(0, -1).join(', ') + ' or ' + w[w.length - 1];
     if (all.length) { var n = all.map(function (p) { return { p: p, d: miles([c.lat, c.lng], dead(p)) }; }).sort(function (a, b) { return a.d - b.d; })[0]; bare = { t: 'No ' + what + ' on this bit of the map. The nearest is ' + (n.d < 10 ? n.d.toFixed(1) : num(Math.round(n.d))) + ' miles away.', b: 'Show it', go: function () { map.fitBounds(L.latLngBounds([[c.lat, c.lng], dead(n.p)]).pad(0.35), { maxZoom: 11 }); } }; }
@@ -304,7 +304,7 @@
       var b = map.getBounds().pad(0.2);
       var want = only.ships.join(), navy = /Warships/.test(want), all = navy ? get('/radar/warships') : Promise.resolve({ ships: [] });
       return Promise.all([get('/radar/ships?' + box(b)), all]).then(function (two) {
-        if (want !== only.ships.join()) return; fetched.ships = want; boatsOnce = true; boatNote(''); var d = two[0], here = {}; ships = d.ships.slice(); ships.forEach(function (s) { here[s[0]] = 1; }); two[1].ships.forEach(function (s) { if (!here[s[0]]) ships.push(s); }); if (two[1].busy) { mustering = true; note('Still calling round the world\'s warships. More appear over the next few minutes.'); } else if (mustering) { mustering = false; note(''); if (navy) wide.ships = true; }
+        if (want !== only.ships.join()) return; fetched.ships = want; boatsOnce = true; sea = b; boatNote(''); var d = two[0], here = {}; ships = d.ships.slice(); ships.forEach(function (s) { here[s[0]] = 1; }); two[1].ships.forEach(function (s) { if (!here[s[0]]) ships.push(s); }); if (two[1].busy) { mustering = true; note('Still calling round the world\'s warships. More appear over the next few minutes.'); } else if (mustering) { mustering = false; note(''); if (navy) wide.ships = true; }
         if (chosen && chosen.ship) { var s = ships.filter(function (x) { return x[0] === chosen.id; })[0]; if (s) { chosen.ship = s; figures(); } }
         short = b.contains([[d.box[0], d.box[1]], [d.box[2], d.box[3]]]) ? 'Zoom in to see boats further out.' : ''; if (navy) short = ''; count(); draw(); goOut(); }).catch(function (e) { boatNote((/Timeout|Abort|Type/.test(e.name) ? 'The connection dropped.' : e.message) + ' The boats shown are from before and may be out of date.'); });
     });
@@ -343,7 +343,7 @@
   }
   function count() {
     var b = map.getBounds(), n = function (k, i) { return show[k] && (k === 'planes' ? heardOnce : boatsOnce || racing) ? seen(k).filter(function (x) { return b.contains([x[i], x[i + 1]]); }).length : ''; };
-    var np = n('planes', 4), ns = n('ships', 3), say = function (x) { return x === '' ? '' : num(x); }; $('n-planes').textContent = say(np); $('n-ships').textContent = say(ns); nothing(np); lines();
+    var np = n('planes', 4), ns = n('ships', 3) || (sea && sea.intersects(b) || racing || !show.ships || !boatsOnce ? n('ships', 3) : ''), say = function (x) { return x === '' ? '' : num(x); }; $('n-planes').textContent = say(np); $('n-ships').textContent = say(ns); nothing(np); lines();
   }
 
   // ---------- the card ----------
@@ -455,7 +455,7 @@
   var PANES = {
     plane: { Now: function () {
       var c = function () { return chosen.cockpit || {}; };
-      return [moving(function () { var p = chosen.plane, k = c(); return [['Where', k.over], ['Climbing', p[9] > 200 ? num(p[9]) + ' ft/min' : ''], ['Descending', p[9] < -200 ? num(-p[9]) + ' ft/min' : ''], ['From you', Math.round(miles(me || HOME, dead(p))) + ' miles'],
+      return [moving(function () { var p = chosen.plane, k = c(); return [['Where', k.over], ['Climbing', p[9] > 200 ? num(p[9]) + ' ft/min' : ''], ['Descending', p[9] < -200 ? num(-p[9]) + ' ft/min' : ''], ['From you', me ? num(Math.round(miles(me, dead(p)))) + ' miles' : ''],
         ['Autopilot set to', k.set ? num(k.set) + ' ft' : ''], ['Mach', k.mach ? k.mach.toFixed(2) : ''], ['Wind up there', k.wind ? Math.round(k.wind[1] * NM) + ' mph from the ' + way(k.wind[0]).toLowerCase() : ''], ['Outside', k.outside != null ? k.outside + ' °C' : ''], ['Turning', Math.abs(k.roll || 0) > 3 ? Math.round(Math.abs(k.roll)) + '° ' + (k.roll < 0 ? 'left' : 'right') : ''], ['Squawk', p[10]]]; }),
         shot()];
     }, Flight: function () {
@@ -473,7 +473,7 @@
     } },
     ship: { Now: function () {
       var to = more && more.to, sea = more && more.sea, b = more && more.ship || {};
-      return [shot(), silent(chosen.ship) ? h('p', 'ui-dim', chosen.ship[5] > 0.5 ? 'Quiet since then, and she was under way, so she has moved on from here.' : 'Quiet since then. Navy ships switch their transmitters off in harbour, so she is most likely still here, but she could have left without it.') : null, moving(function () { var s = chosen.ship; if (silent(s)) return [['Last heard', new Date(s[10] * 1000).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })], ['Then', s[5] > 0.5 ? s[5].toFixed(1) + ' knots, ' + way(s[6]).toLowerCase() : 'Stopped'], ['From you', Math.round(miles(me || HOME, [s[3], s[4]])) + ' miles']]; var c2 = crew[s[0]]; return [['In the race', c2 ? c2[6] ? nth(c2[6]) + ' of those heard, ' + num(Math.round(c2[5])) + ' nautical miles to go' : 'Yes' : ''], ['Sail number', c2 ? c2[2] : ''], ['Design', c2 ? c2[3] : ''], ['Status', s[7]], ['Going to', to ? to.name + ', ' + to.country : s[8]], ['Straight line to go', to && to.left ? mi(to.left) : ''], ['Crew expect', b.eta ? b.eta.replace(/^(\d\d)-(\d\d) /, '$2/$1, ') + ' UTC' : ''], ['From you', Math.round(miles(me || HOME, [s[3], s[4]])) + ' miles'], ['Heard', clock(s[10])]]; }),
+      return [shot(), silent(chosen.ship) ? h('p', 'ui-dim', chosen.ship[5] > 0.5 ? 'Quiet since then, and she was under way, so she has moved on from here.' : 'Quiet since then. Navy ships switch their transmitters off in harbour, so she is most likely still here, but she could have left without it.') : null, moving(function () { var s = chosen.ship; if (silent(s)) return [['Last heard', new Date(s[10] * 1000).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })], ['Then', s[5] > 0.5 ? s[5].toFixed(1) + ' knots, ' + way(s[6]).toLowerCase() : 'Stopped'], ['From you', me ? num(Math.round(miles(me, [s[3], s[4]]))) + ' miles' : '']]; var c2 = crew[s[0]]; return [['In the race', c2 ? c2[6] ? nth(c2[6]) + ' of those heard, ' + num(Math.round(c2[5])) + ' nautical miles to go' : 'Yes' : ''], ['Sail number', c2 ? c2[2] : ''], ['Design', c2 ? c2[3] : ''], ['Status', s[7]], ['Going to', to ? to.name + ', ' + to.country : s[8]], ['Straight line to go', to && to.left ? mi(to.left) : ''], ['Crew expect', b.eta ? b.eta.replace(/^(\d\d)-(\d\d) /, '$2/$1, ') + ' UTC' : ''], ['From you', me ? num(Math.round(miles(me, [s[3], s[4]]))) + ' miles' : ''], ['Heard', clock(s[10])]]; }),
         sea && Object.keys(sea).length ? h('h3', '', 'The sea there now') : null, sea && Object.keys(sea).length ? rows([['Wind', wind(sea)], ['Waves', sea.waves != null ? sea.waves.toFixed(1) + ' m' + (sea.every ? ', every ' + Math.round(sea.every) + ' s' : '') : ''], ['Water', sea.water != null ? Math.round(sea.water) + ' °C' : ''], ['Air', sea.air != null ? Math.round(sea.air) + ' °C' : '']]) : null];
     }, Voyage: function () {
       if (!more || !more.track) return [h('p', 'ui-dim', 'Loading')];
