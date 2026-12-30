@@ -148,6 +148,12 @@ module.exports = [
     proof: [{ hidden: "#race" }, { count: "#b-race[aria-pressed=false]", is: 1 }],
   },
   {
+    name: "Zoomed right out, every plane in the world is on the map",
+    where: "Radar, More, See the whole world",
+    steps: [...start, { click: "#b-more" }, { click: "#b-world" }, { waitFor: '#n-planes:text-matches("^[1-9][0-9]$")' }],
+    proof: [{ hidden: "#more" }, { count: '#n-planes:text-matches("^[1-9][0-9]$")', is: 1 }, { visible: "#map canvas.rd-gloom" }],
+  },
+  {
     name: "Rain can be laid over the map",
     where: "Radar, Rain",
     steps: [...start, { click: "#t-rain" }, { wait: 800 }],

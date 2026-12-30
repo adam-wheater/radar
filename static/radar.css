@@ -40,6 +40,9 @@ button, input { font: inherit; color: inherit; } button { cursor: pointer; -webk
 .rd-map { position: absolute; inset: 0; background: #070b14; font: inherit; }
 /* OpenStreetMap's own tiles, turned to a night in two blues. Each tile, not the pane: the pane has no size, and Safari then does nothing. */
 .rd-map.night .leaflet-tile-pane .leaflet-tile { filter: invert(0.95) grayscale(1) brightness(0.66) contrast(1.08) sepia(1) hue-rotate(186deg) saturate(2.1); }
+/* The plain dark map is grey as it comes: the same two blues, with the names over it a little back. */
+.rd-map .rd-dark .leaflet-tile { filter: brightness(0.46) sepia(1) hue-rotate(184deg) saturate(1.9); } .rd-map .rd-names { opacity: 0.72 !important; } .rd-map .rd-names .leaflet-tile { filter: sepia(1) hue-rotate(185deg) saturate(1.4) brightness(1.05); }
+.rd-gloom { pointer-events: none; }
 .rd-map .leaflet-control-attribution { padding: 0.125rem 0.5rem; font-size: 0.6875rem; background: rgb(7 11 20 / 0.78); color: #a4b1c7; } .rd-map .leaflet-control-attribution a { color: #d3dcec; }
 .rd-map .leaflet-bar, .rd-map .leaflet-control-layers { border: 0; border-radius: 6px; overflow: hidden; box-shadow: 0 6px 20px rgb(0 0 0 / 0.45); background: var(--ink); color: var(--paper); }
 .rd-map .leaflet-bar a { width: 44px; height: 44px; font: 700 1.5rem/44px var(--big); background: var(--ink); color: var(--sign); border-color: var(--line); }

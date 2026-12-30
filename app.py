@@ -83,6 +83,11 @@ def planes(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180
     return answer(make)
 
 
+@app.get("/radar/aloft")
+def aloft():
+    return answer(lambda: {**radar.aloft(), "now": time.time()})
+
+
 @app.get("/radar/services")
 def services(lat: float | None = Query(None, ge=-90, le=90), lon: float | None = Query(None, ge=-180, le=180)):
     return answer(radar.out_now if lat is None or lon is None else lambda: radar.out_near((lat, lon)))
@@ -186,7 +191,7 @@ def atc():
 @app.get("/radar/tile/{layer}/{z}/{x}/{y}")
 def tile(layer: str, z: int, x: int, y: int):
     try:
-        return Response(radar.tile(layer, z, x, y), media_type="image/png" if layer == "osm" else "image/jpeg", headers={"Cache-Control": "private, max-age=2592000"})
+        return Response(radar.tile(layer, z, x, y), media_type="image/png" if layer in ("osm", "names") else "image/jpeg", headers={"Cache-Control": "private, max-age=2592000"})
     except ValueError:
         raise HTTPException(404)
     except OSError:

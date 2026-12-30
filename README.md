@@ -5,6 +5,7 @@ Live planes and boats on one map, on your own server, in your browser. No accoun
 ![Planes and boats over the North Sea, with a flight to Katowice picked](docs/desktop.jpg)
 
 - **Planes**: where each is now, the whole flight with its route, height, speed, what the autopilot is set to, who runs it, when it was built, and a photo.
+- **The whole world**: zoom right out and every plane in the air is there, with the night side of the Earth in shadow.
 - **Boats**: speed, where she is bound, her voyage over a day, a week or a month, the sea and wind where she is, and a photo.
 - **Who's out**: police, air ambulance, coastguard and military aircraft, near you or the world over, and the world's warships.
 - **Airports**: weather, runways, radio frequencies, who is coming in and who is climbing out.
@@ -112,6 +113,8 @@ None of these needs a key, but for the one that says so. Each has rules, and Rad
 |---|---|---|
 | Planes | [adsb.fi](https://adsb.fi/), then [adsb.lol](https://www.adsb.lol/) | One question a second |
 | Flown paths | [OpenSky Network](https://opensky-network.org/) | Only for the plane you pick, about 100 a day |
+| The whole sky at once | [OpenSky Network](https://opensky-network.org/) | Only while a map is zoomed right out, every five minutes, 90 a day |
+| The night map and satellite pictures | [Esri](https://www.esri.com/) | Kept 30 days by the browser |
 | Routes and owners | [adsbdb](https://www.adsbdb.com/), [standing data](https://github.com/vradarserver/standing-data), [hexdb.io](https://hexdb.io/) | Kept for a day |
 | Flights in the days ahead, and codeshares | [Sydney Airport](https://www.sydneyairport.com.au/)'s board | Flights to and from Sydney, about a week. Today's kept ten minutes, the rest three hours |
 | Boats | [Open Waters AIS](https://openwaters.io/ais/) | 20 area questions a minute, personal use |

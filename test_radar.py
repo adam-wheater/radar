@@ -1,8 +1,7 @@
 """radar.py without the internet: reading a plane and a boat, throwing out a wrong route, and asking politely."""
-import json, os, time
+import json, os, tempfile, time
 os.environ["RADAR_CONTACT"] = "somebody@example.org"
-import os as _os, tempfile as _tmp
-_os.environ["RADAR_DATA"] = _tmp.mkdtemp(prefix="radar-test-")   # nothing here may read or write the live folder
+os.environ["RADAR_DATA"] = tempfile.mkdtemp(prefix="radar-test-")   # nothing here may read or write the live folder
 import radar
 
 GET = radar._get
@@ -320,6 +319,16 @@ for good, want in (("51.42,-3.10", "51.42,-3.1"), (" 51.42 , -3.10 ", "51.42,-3.
 for bad in ("home", "51.5", "91,0", "0,181", "nan,0"):
     door.HOME = bad
     assert opens() == opens("home") == "51.5,-0.12", bad
+
+# the whole sky: one answer kept five minutes, nobody on the ground or without a place, a stale one better than none, and left alone when it says no
+sky = {"time": 1000, "states": [["4ca001", "RYR1AB  ", "Ireland", 990, 1000, -3.123, 51.456, 11000, False, 230, 90.4, 0, None, 11200, "1000", False, 0], ["4ca002", "", "Ireland", 990, 1000, -3, 51, 0, True, 0, 0, 0, None, 0, None, False, 0], ["4ca003", None, "Ireland", None, 1000, None, None, None, False, None, None, 0, None, None, None, False, 0]]}
+went = []; was_get = radar._get; radar._get = lambda url, **k: went.append(url) or json.dumps(sky).encode()
+assert radar.aloft(5000)["planes"] == [["4ca001", "RYR1AB", 51.46, -3.12, 36100, 447, 90, "", 10]] and radar.aloft(5200) and len(went) == 1
+def no(url, **k): went.append(url); raise urllib.error.HTTPError(url, 429, "", {}, None)
+radar._get = no; assert radar.aloft(5400)["at"] == 5000 and radar.aloft(5800)["at"] == 5000 and len(went) == 2, went
+try: radar.aloft(7000); raise SystemExit("an hour-old sky")
+except OSError: pass
+radar._get = was_get; radar._aloft.update(at=0, rest=0, asked=[], planes=[])
 
 # my flights: from the board, into the air, onto the ground, and not taken for yesterday's
 import datetime as dt

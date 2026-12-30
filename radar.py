@@ -391,6 +391,33 @@ def _track(hex_):
     return [[round(p[0]), round(p[1], 4), round(p[2], 4), None if p[3] is None else round(p[3] * 3.28084), bool(p[5])] for p in d["path"] if p[1] is not None and p[2] is not None]
 
 
+_aloft = {"at": 0, "rest": 0, "asked": [], "planes": []}
+_aloft_lock = threading.Lock()
+
+
+def aloft(now=None):
+    """Every plane in the air anywhere, for a map zoomed out past what one question round a place can hold: {at, planes: [[hex, callsign,
+    lat, lon, feet, knots, heading, role, seconds old]]}. One answer from OpenSky costs 4 of the 400 points it gives a day without an
+    account, so it is kept five minutes, asked for only while somebody looks from that far out, and at most 90 times in a day."""
+    now = now or time.time()
+    with _aloft_lock:
+        s = _aloft
+        s["asked"] = [t for t in s["asked"] if now - t < 86400]
+        if now - s["at"] >= 300 and now >= s["rest"] and len(s["asked"]) < 90:
+            s["asked"].append(now)
+            try:
+                d = json.loads(_get("https://opensky-network.org/api/states/all", timeout=25, most=8_000_000))
+                ft, kt = 3.28084, 1.94384
+                s.update(at=now, planes=[[a[0], (a[1] or "").strip(), round(a[6], 2), round(a[5], 2), round(a[7] * ft / 100) * 100 if a[7] is not None else None, round(a[9] * kt) if a[9] is not None else None,
+                                          round(a[10]) if a[10] is not None else None, job(a[0], (a[1] or "").strip())[0], round(max(0, d["time"] - (a[3] or d["time"])))]
+                                         for a in d["states"] if a[5] is not None and a[6] is not None and not a[8]])
+            except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
+                s["rest"] = now + (3600 if getattr(e, "code", 0) == 429 else 120)
+        if not s["planes"] or now - s["at"] > 1800:
+            raise OSError("no picture of the whole sky")
+        return {"at": s["at"], "planes": s["planes"]}
+
+
 def flight(hex_, callsign, at, now=None):
     """The whole flight as far as it is known: {path, from, to, sure, off, flown, left, done, top}. `from` is where it was
     seen to take off when that was seen, which beats any look-up; `sure` says so."""
@@ -1658,7 +1685,9 @@ def numbered(name, q):
 
 
 # ── The map under it all, for a Radar that stands alone ──────────────
-TILES = {"osm": ("https://tile.openstreetmap.org/{z}/{x}/{y}.png", 16), "sat": ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", 18)}
+_GRAY = "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/"
+TILES = {"osm": ("https://tile.openstreetmap.org/{z}/{x}/{y}.png", 16), "sat": ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", 18),
+         "dark": (_GRAY + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", 16), "names": (_GRAY + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", 16)}
 _tiles = collections.OrderedDict()
 
 

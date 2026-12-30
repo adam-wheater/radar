@@ -112,6 +112,9 @@ def get(url, timeout=8, most=0, data=None):
         return J({"current": {"wind_speed_10m": 14, "wind_direction_10m": 230, "wind_gusts_10m": 22, "temperature_2m": 11, "visibility": 18000}})
     if host == "marine-api.open-meteo.com":
         return J({"current": {"wave_height": 0.8, "wave_direction": 240, "wave_period": 5, "sea_surface_temperature": 10}})
+    if host == "opensky-network.org" and path.endswith("/states/all"):   # the whole sky: the usual few, and a line of them round the world
+        far = [[f"c0{i:04x}", f"FAR{i}", "", int(time.time()), 0, -170 + i * 8.5, 40 * ((i % 5) - 2) / 2, 3000 + 200 * i, False, 230, 90, 0, None, 0, None, False, 0] for i in range(40)]
+        return J({"time": int(time.time()), "states": far + [[p[0], p[1], "", int(time.time()), 0, p[5], p[4], 9000, False, 200, 90, 0, None, 0, None, False, 0] for p in PLANES]})
     if host == "opensky-network.org":
         p = next((p for p in PLANES if p[0] == q.get("icao24")), PLANES[0])
         return J({"path": [[time.time() - 60 * (30 - i), p[4] - 0.02 * (30 - i) * 0.1, p[5] + 0.05 * (30 - i), min(11000, 400 * i), 280, i == 0] for i in range(30)]})
