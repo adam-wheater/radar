@@ -34,7 +34,7 @@
     <div class="rd-scope" aria-hidden="true"><canvas id="beam" width="256" height="256"></canvas><div id="rings"></div></div>
     <div class="rd-top">
       {% if back %}<a class="rd-back" href="{{ back }}" aria-label="Back"></a>{% endif %}
-      <form id="find" class="rd-find" role="search"><input id="q" type="search" placeholder="Flight, airport or boat" aria-label="Find a flight, a registration, an airport or a boat" autocomplete="off" autocapitalize="characters" enterkeyhint="search"></form>
+      <form id="find" class="rd-find" role="search"><input id="q" type="search" placeholder="Flight, airport or boat" aria-label="Find a flight, a registration, an airport or a boat" autocomplete="off" autocapitalize="characters" enterkeyhint="search"><div class="rd-hits" id="hits" role="group" aria-label="On the map now" hidden></div></form>
       <div class="rd-row">
         <button class="rd-sign" type="button" id="t-planes" aria-pressed="true">Planes <b id="n-planes"></b></button>
         <button class="rd-sign" type="button" id="t-ships" aria-pressed="true">Boats <b id="n-ships"></b></button>

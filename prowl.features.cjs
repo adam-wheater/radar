@@ -13,7 +13,7 @@ module.exports = [
     name: "Planes and boats are on the map with how many are in view",
     where: "Radar, as it opens",
     steps: start,
-    proof: [{ visible: "#map canvas" }, { count: "#t-planes[aria-pressed=true]", is: 1 }, { count: "#t-ships[aria-pressed=true]", is: 1 }, { noText: "The feed did not answer" }],
+    proof: [{ visible: "#map canvas:not(.rd-gloom)" }, { count: "#t-planes[aria-pressed=true]", is: 1 }, { count: "#t-ships[aria-pressed=true]", is: 1 }, { noText: "The feed did not answer" }],
   },
   {
     name: "A plane found by its registration shows its flight",
@@ -56,6 +56,24 @@ module.exports = [
     where: "Radar, a plane's card, Aircraft",
     steps: [...find("EI-AAA"), { waitFor: ".rd-shot img" }, tab("Aircraft")],
     proof: [{ text: "2015" }, { text: "CFM56-7B" }],
+  },
+  {
+    name: "What is on the map is offered while its name is typed",
+    where: "Radar, the search box",
+    steps: [...start, { fill: "#q", value: "sev" }, { waitFor: '#hits .ui-row:has-text("SEVERN TRADER")' }, { click: '#hits .ui-row:has-text("SEVERN TRADER")' }, { waitFor: '.rd-head h2:has-text("SEVERN TRADER")' }],
+    proof: [{ hidden: "#hits" }, { text: "11.2 knots" }],
+  },
+  {
+    name: "A flight can be played back along the way it came",
+    where: "Radar, a plane's card, Flight, Play it back",
+    steps: [...find("EI-AAA"), { waitFor: ".rd-way" }, tab("Flight"), { click: 'button:text-is("Play it back")' }, { wait: 2500 }],
+    proof: [{ visible: ".rd-seek-at" }, { visible: '.rd-axis + .btn:text-is("Stop")' }, { count: '.rd-axis span:text-matches("^[0-9:]{5}, .* ft$")', is: 1 }],
+  },
+  {
+    name: "A link to a plane opens on it",
+    where: "Radar, an address with a plane in it",
+    steps: [{ goto: "/radar#plane/4ca001/RYR1AB" }, { waitFor: ".rd-head h2" }],
+    proof: [{ visible: '.rd-head h2[aria-label="FR101"]' }],
   },
   {
     name: "Several kinds of plane can be shown at once",

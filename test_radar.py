@@ -105,6 +105,9 @@ radar.route = lambda cs: ny
 f = radar.flight("a1", "BAW117", (52, -1.5), 2000); assert f["to"] and f["sure"] and f["off"] == 1060 and f["left"] > 2800 and f["done"] < 5 and f["top"] == 9000, f
 radar._track = lambda h: track(53.35, -2.27)
 f = radar.flight("a2", "BAW117", (52, -1.5), 2000); assert f["to"] is None and f["number"] is None and f["from"]["code"] == "MAN", f
+# parked and still sending the height it last cruised at, then away: that height is no part of this flight. One that really came down is left alone
+stale = [[0, -33.9501, 151.186, 38999, False], [337, -33.9661, 151.1926, 0, False], [900, -34.4, 150.9, 21000, False]]; assert radar.unparked(stale) == stale[1:]
+down = [[0, -33.0, 151.0, 20000, False], [900, -33.9, 151.18, 900, False]]; assert radar.unparked(down) == down and radar.unparked([]) == []
 radar._aircraft = lambda h: {"type": "New jet", "reg": "G-NEW", "owner": "X", "country": "UK"}
 assert radar.aircraft("abc123")["built"] == "", "the address moved to another aircraft"
 

@@ -418,11 +418,21 @@ def aloft(now=None):
         return {"at": s["at"], "planes": s["planes"]}
 
 
+def unparked(path):
+    """The path without its start when that is a parked plane still sending the height it last cruised at: high up, then by the
+    ground having gone nowhere. A plane that really came down that far went some way as it did."""
+    if not path or (path[0][3] or 0) < 10000:
+        return path
+    i = next((i for i, p in enumerate(path) if p[3] is not None and p[3] < 1500), None)
+    return path[i:] if i and nm(path[0][1:3], path[i][1:3]) < 60 * max(path[i][0] - path[0][0], 1) / 3600 else path
+
+
 def flight(hex_, callsign, at, now=None):
     """The whole flight as far as it is known: {path, from, to, sure, off, flown, left, done, top}. `from` is where it was
     seen to take off when that was seen, which beats any look-up; `sure` says so."""
     now = now or time.time()
     path = list(_keep(("track", hex_), lambda: _track(hex_), 90, 90) or [])
+    path = unparked(path)
     last = path[-1][0] if path else 0
     path += [[t, la, lo, ft, False] for t, la, lo, ft in TRAILS.get(hex_, ()) if t > last]
     seen = None

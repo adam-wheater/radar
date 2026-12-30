@@ -216,6 +216,7 @@
       if (p[12] & 4) { var sos = xy(dead(p)); ctx.beginPath(); ctx.arc(sos.x, sos.y, 17 * k, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#ff3b30'; ctx.stroke(); }
       mark(shape(p), dead(p), nose(p), k * (p[11] === 5 ? 1.2 : p[11] === 1 ? 0.8 : 1), p[12] & 4 ? '#ff3b30' : tint(p), on, z >= 8 && !(p[12] & 8) ? 0.25 + (p[6] || 0) / 40000 : 0); });
     if (z >= 9) names();
+    if (ghost && chosen) { var gl = ghost.slice(0, 2); mark(chosen.ship ? craft(chosen.ship) : shape(chosen.plane), gl, ghost[2], 1.35, '#fff', false, chosen.plane ? 0.7 : 0); var gp = xy(gl); gp.y -= 26; label(gp, ghost[5], true); }
     if (line) line.ends.forEach(function (e) { label(xy(e), e[2], true); });
     if (me) { var q = xy(me); ctx.beginPath(); ctx.arc(q.x, q.y, 6, 0, 7); ctx.fillStyle = '#2f7bff'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }
@@ -348,7 +349,8 @@
   // ---------- the card ----------
   var card = $('card'), inn = $('card-in'), more = null, tab = '', live = null;   // live: the lists of figures that change, by a function that makes them again
   function pick(what, x, go) {
-    chosen = x ? { what: what, id: x[0], plane: what === 'plane' ? x : null, ship: what === 'ship' ? x : null, field: what === 'field' ? x : null } : null; follow = false; panned = false; more = null; line = null; tab = 'Now'; live = []; said = {}; scope();
+    chosen = x ? { what: what, id: x[0], plane: what === 'plane' ? x : null, ship: what === 'ship' ? x : null, field: what === 'field' ? x : null } : null; follow = false; panned = false; ghost = null; playing = 0; more = null; line = null; tab = 'Now'; live = []; said = {}; scope();
+    history.replaceState(null, '', x ? '#' + what + '/' + x[0] + '/' + encodeURIComponent(what === 'plane' ? x[1] || x[2] : what === 'ship' ? x[1] || x[0] : x[1] || x[0]) : location.pathname + location.search);
     card.hidden = !x; size = 'peek'; if (!x) { settle(); draw(); return; } whole(); draw(); var id = x[0], mine = function () { return chosen && chosen.id === id; };
     if (what === 'plane') { get('/radar/plane/' + id + '?cs=' + encodeURIComponent(x[1]) + '&lat=' + x[4] + '&lon=' + x[5], 25000).then(function (d) { if (!mine()) return; more = d; var f = d.flight; line = { path: f.path.map(function (t) { return [t[1], t[2], t[3]]; }), ahead: f.to ? arc(dead(chosen.plane), f.to.at) : null, ends: [f.from, f.to].filter(Boolean).map(function (e) { return e.at.concat(e.code); }) }; whole(); draw(); if (d.look) look(id, x[3]); }).catch(function () {}); askPlanes(); }
     if (what === 'ship') voyage(1);
@@ -409,17 +411,37 @@
     return svg;
   }
   function figures() { rideSay(); (live || []).forEach(function (l) { var n = (l.as || rows)(l.make && l.make()); l.el.replaceWith(n); l.el = n; }); }
-  function chart(pts, unit, cls) {   // [[seconds, value]] as an area, with its highest and the times at each end
+  // Where it was at a moment gone by, while the chart is dragged along or played: [lat, lon, way, seconds, value and unit].
+  var ghost = null, playing = 0;
+  function noGhost() { if (!ghost) return; ghost = null; playing = 0; if (follow) aimAt(spot()); draw(); }
+  function haunt(pts, unit, box, slide) {
+    var line1 = h('i', 'rd-seek-at'), tell1 = box.querySelector('.rd-axis span:nth-child(2)'), was = tell1.textContent, fading, a = pts[0][0], w = pts[pts.length - 1][0] - a || 1, play = null; slide.parentNode.appendChild(line1); line1.hidden = true;
+    var at4 = function (f) {
+      var t = a + w * f, i = 1; while (i < pts.length - 1 && pts[i][0] < t) i++; var p = pts[i - 1], q = pts[i], k = Math.max(0, Math.min(1, (t - p[0]) / (q[0] - p[0] || 1))), east = ((q[3] - p[3] + 540) % 360 + 360) % 360 - 180, v = p[1] + (q[1] - p[1]) * k, says = (unit === 'ft' ? num(Math.round(v / 100) * 100) : v.toFixed(1)) + ' ' + unit;
+      if (!ghost) fitIn(pts.map(function (x) { return [x[2], x[3]]; })); ghost = [p[2] + (q[2] - p[2]) * k, p[3] + east * k, Math.atan2(east * Math.cos(p[2] * Math.PI / 180), q[2] - p[2]) * 180 / Math.PI, t, v, w > 100000 ? day(t) : clock(t)]; line1.hidden = false; line1.style.left = f * 100 + '%'; tell1.textContent = ghost[5] + ', ' + says; slide.setAttribute('aria-valuetext', tell1.textContent); draw();
+    };
+    var over = function (ms) { clearTimeout(fading); fading = setTimeout(function () { line1.hidden = true; tell1.textContent = was; slide.value = 1000; if (play) play.textContent = 'Play it back'; noGhost(); }, ms); };
+    slide.addEventListener('input', function () { playing = 0; if (play) play.textContent = 'Play it back'; at4(slide.value / 1000); over(6000); });
+    play = button('Play it back', function () {
+      if (playing) { playing = 0; over(0); return; } clearTimeout(fading); var me1 = playing = Math.random(), began = performance.now(); play.textContent = 'Stop';
+      (function step(t) { if (playing !== me1 || !box.isConnected) { if (!box.isConnected) noGhost(); return; } var f = Math.max(0, Math.min(1, (t - began) / 14000)); slide.value = f * 1000; at4(f); if (f < 1) requestAnimationFrame(step); else { playing = 0; over(1500); } })(began);
+    }, 'btn'); box.appendChild(play);
+  }
+  function chart(pts, unit, cls) {   // [[seconds, value, lat, lon]] as an area, with its highest and the times at each end
     pts = pts.filter(function (p) { return p[1] != null; }); if (pts.length < 3) return null;
     var a = pts[0][0], w = pts[pts.length - 1][0] - a || 1, top = Math.max.apply(null, pts.map(function (p) { return p[1]; })) || 1, d = pts.map(function (p, i) { return (i ? 'L' : 'M') + ((p[0] - a) / w * 100).toFixed(2) + ' ' + (38 - p[1] / top * 36).toFixed(2); }).join('');
     var box = h('div'), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), mk = function (c, path) { var e = document.createElementNS(NS, 'path'); if (c) e.setAttribute('class', c); e.setAttribute('d', path); svg.appendChild(e); };
     svg.setAttribute('viewBox', '0 0 100 40'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'rd-chart ' + (cls || '')); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Highest ' + num(Math.round(top * 10) / 10) + ' ' + unit); var under1 = d + 'L100 40L0 40Z', fade; if (unit === 'ft') { fade = document.createElementNS(NS, 'linearGradient'); [['id', 'dusk'], ['gradientUnits', 'userSpaceOnUse'], ['x1', 0], ['x2', 0], ['y1', 38], ['y2', 38 - 36 * 40000 / top]].forEach(function (x) { fade.setAttribute(x[0], x[1]); }); DUSK.forEach(function (x) { var st = document.createElementNS(NS, 'stop'); st.setAttribute('offset', x[0] / 40000); st.setAttribute('stop-color', 'rgb(' + x.slice(1).join() + ')'); fade.appendChild(st); }); svg.appendChild(fade); }
     mk('under', under1); mk('', d);
-    return add(box, svg, add(h('div', 'rd-axis'), h('span', '', w > 100000 ? day(a) : clock(a)), h('span', '', 'Highest ' + num(Math.round(top * 10) / 10) + ' ' + unit), h('span', '', w > 100000 ? day(a + w) : clock(a + w))));
+    var hold1 = h('div', 'rd-seek'), slide = h('input'); slide.type = 'range'; slide.min = 0; slide.max = 1000; slide.value = 1000; slide.setAttribute('aria-label', 'Drag to see where it was'); add(hold1, svg, slide);
+    add(box, hold1, add(h('div', 'rd-axis'), h('span', '', w > 100000 ? day(a) : clock(a)), h('span', '', 'Highest ' + num(Math.round(top * 10) / 10) + ' ' + unit), h('span', '', w > 100000 ? day(a + w) : clock(a + w)))); haunt(pts, unit, box, slide); return box;
   }
   function picture(src, link, by, alt) { var a = out(link, ''), im = h('img'); a.className = 'rd-shot'; im.src = src; im.alt = alt; im.addEventListener('error', function () { a.remove(); }); return add(a, im, h('small', '', by)); }
   function fit() {
     if (!line) return; var pts = line.path.concat(line.ahead || []).concat(line.ends); if (pts.length < 2) return; follow = false; panned = true; if (PHONE.matches) to('slim'); whole();
+    fitIn(pts);
+  }
+  function fitIn(pts) {   // a way travelled, into the part of the map that is clear
     var c = clear(), m = map.getSize(); map.fitBounds(pts.map(function (p) { return [p[0], p[1]]; }), { paddingTopLeft: [c.l + 30, c.t + 30], paddingBottomRight: [30, m.y - c.b + 30] });
   }
   function bell(name) {
@@ -443,7 +465,7 @@
         f.from ? h('p', '', (f.sure ? 'Seen taking off from ' : 'From ') + f.from.name + (f.to ? ', going to ' + f.to.name + '.' : '. Where it is going is not known.')) : null,
         f.board && /^[A-Z0-9]{2}\d{1,4}$/.test(f.number || '') ? button('Other days and codeshares', function (e) { var b = e.currentTarget; b.disabled = true; b.textContent = 'Looking';
           get('/radar/flight/' + f.number, 25000).then(function (d) { if (d.board) showDays(d.board); else ui.toast('The board does not list ' + f.number, 'err'); }).catch(function (e2) { ui.toast(e2.message, 'err'); }).then(function () { b.disabled = false; b.textContent = 'Other days and codeshares'; }); }) : null,
-        chart(f.path.map(function (p) { return [p[0], p[3]]; }), 'ft')];
+        chart(f.path.map(function (p) { return [p[0], p[3], p[1], p[2]]; }), 'ft')];
     }, Aircraft: function () {
       var a = more && more.aircraft, p = chosen.plane; if (!a) return [h('p', 'ui-dim', 'Loading')];
       return [rows([['Type', a.type || p[3]], ['Registration', a.reg || p[2]], ['Built', a.built ? a.built + ', ' + (new Date().getFullYear() - a.built) + ' years old' : ''], ['Run by', a.owner], ['Registered in', a.country], ['Engines', a.engines], ['Serial number', a.serial], ['Address', chosen.id.toUpperCase()]]),
@@ -457,7 +479,7 @@
       if (!more || !more.track) return [h('p', 'ui-dim', 'Loading')];
       var seg = h('div', 'ui-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'How far back'); [[1, 'A day'], [7, 'A week'], [30, 'A month']].forEach(function (d) { var b = button(d[1], function () { voyage(d[0]); }, ''); b.setAttribute('aria-pressed', String(more.days === d[0])); seg.appendChild(b); });
       var stops = null; if (more.stops.length) { stops = h('div', 'ui-list'); more.stops.slice(0, 5).forEach(function (s) { stops.appendChild(add(h('div', 'ui-row'), h('span', 'when', new Date(s.from * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })), add(h('span', 'what', s.port ? 'Near ' + s.port : 'At anchor or drifting'), h('small', '', span(s.to - s.from))))); }); }
-      return [seg, chart(more.track.map(function (t) { return [t[0], t[3]]; }), 'knots', 'sea') || h('p', 'ui-dim', 'Too few reports to draw.'), more.days > 1 ? h('h3', '', 'Stops') : null, more.days > 1 ? stops || h('p', 'ui-dim', 'No stop of two hours or more.') : null];
+      return [seg, chart(more.track.map(function (t) { return [t[0], t[3], t[1], t[2]]; }), 'knots', 'sea') || h('p', 'ui-dim', 'Too few reports to draw.'), more.days > 1 ? h('h3', '', 'Stops') : null, more.days > 1 ? stops || h('p', 'ui-dim', 'No stop of two hours or more.') : null];
     }, Ship: function () {
       var b = more && more.ship; if (!b) return [h('p', 'ui-dim', 'Loading')]; var s = chosen.ship;
       return [rows([['Kind', s[2]], ['Built', b.built ? b.built + ', ' + (new Date().getFullYear() - b.built) + ' years old' : ''], ['Flag', b.flag], ['Owner', b.owner], ['Managed by', b.manager !== b.owner ? b.manager : ''], ['Home port', b.home], ['Length', s[9] ? s[9] + ' m' : ''], ['Width', b.beam ? b.beam + ' m' : ''], ['Draught', b.draught ? b.draught + ' m' : ''], ['Gross tonnage', b.gross ? num(b.gross) : ''], ['Can carry', b.dead ? num(b.dead) + ' tonnes' : ''], ['Call sign', b.call], ['IMO number', b.imo], ['MMSI', chosen.id], ['Yard number', b.yard]]),
@@ -517,7 +539,7 @@
   function off(ll) { var c = clear(), q = map.latLngToContainerPoint(ll); return [Math.round(q.x - (c.l + c.r) / 2), Math.round(q.y - (c.t + c.b) / 2)]; }
   function aimAt(ll) { var d = off(ll), calm1 = ui.still() || calm.matches; if (!d[0] && !d[1]) return; easing = Date.now() + (calm1 ? 0 : 450); map.panBy(d, { animate: !calm1, duration: 0.4 }); }
   function glide() {   // the map is moved along under a followed plane, a pixel at a time. True if that has drawn it
-    if (!follow || !chosen || !chosen.plane || Date.now() < easing) return false; var d = off(spot()); if (!d[0] && !d[1]) return false; gliding = true; map.panBy(d, { animate: false }); gliding = false; return true;
+    if (!follow || ghost || !chosen || !chosen.plane || Date.now() < easing) return false; var d = off(spot()); if (!d[0] && !d[1]) return false; gliding = true; map.panBy(d, { animate: false }); gliding = false; return true;
   }
   function track(on) { follow = on; panned = false; if (on && map.getZoom() < 8) map.setView(spot(), 9, { animate: false }); to(on && PHONE.matches ? 'slim' : size === 'slim' ? 'peek' : size); if (on) aimAt(spot()); whole(); }
   function resize(d) { var i = SIZES.indexOf(size) + d; if (i < 0) { pick(); return; } to(SIZES[Math.min(3, i)]); }
@@ -543,7 +565,7 @@
 
   // A phone's card covers part of the map: move the map so what was picked is not under it.
   function spot() { return chosen.plane ? dead(chosen.plane) : chosen.ship ? [chosen.ship[3], chosen.ship[4]] : [chosen.field[3], chosen.field[4]]; }
-  function uncover() { if (follow || panned || !chosen || Date.now() < easing) return; var c = clear(), q = map.latLngToContainerPoint(spot()); if (q.x < c.l + 24 || q.x > c.r - 24 || q.y < c.t + 24 || q.y > c.b - 24) aimAt(spot()); }
+  function uncover() { if (follow || ghost || panned || !chosen || Date.now() < easing) return; var c = clear(), q = map.latLngToContainerPoint(spot()); if (q.x < c.l + 24 || q.x > c.r - 24 || q.y < c.t + 24 || q.y > c.b - 24) aimAt(spot()); }
   map.on('click', function (e) {
     var best = null, near = 24;
     var test = function (what, x, ll, max) { var d = map.latLngToContainerPoint(ll).distanceTo(e.containerPoint); if (d < near && d < (max || 24)) { near = d; best = [what, x]; } };
@@ -562,8 +584,16 @@
 
   // ---------- who is out ----------
   var outTab = 'Here', outs = {}, outPage = {};
+  function best1(host) {   // of all the planes the page has just now, the ones out at the edges
+    var air = planes.filter(function (p) { return !(p[12] & 8) && p[6] != null && p[7] != null; }), l = h('div', 'ui-list'), had = {}; if (air.length < 8) return;
+    [['Highest', 6, 1, function (p) { return p[6] < 60000 ? num(p[6]) + ' ft' : ''; }], ['Fastest', 7, 1, function (p) { return p[7] < 750 ? num(Math.round(p[7] * NM)) + ' mph' : ''; }], ['Climbing hardest', 9, 1, function (p) { return p[9] > 300 && p[9] < 12000 ? num(p[9]) + ' ft/min' : ''; }], ['Coming down fastest', 9, -1, function (p) { return p[9] < -300 && p[9] > -12000 ? num(-p[9]) + ' ft/min' : ''; }], ['Slowest', 7, -1, function (p) { return p[7] > 25 && !(p[12] & 2) ? num(Math.round(p[7] * NM)) + ' mph' : ''; }]].forEach(function (k) {
+      var top = air.filter(function (p) { return !had[p[0]] && p[k[1]] != null && k[3](p); }).sort(function (a, b) { return (b[k[1]] - a[k[1]]) * k[2]; })[0]; if (!top) return; had[top[0]] = 1;
+      l.appendChild(add(button('', function () { $('out').close(); go('plane', top); }, 'ui-row two'), add(h('span', 'what', k[0]), h('small', '', [top[1] || top[2], top[3]].filter(Boolean).join(', '))), h('span', 'end ui-num', k[3](top)))); });
+    if (l.children.length) add(host, h('h3', '', world() ? 'Standouts, the whole world' : 'Standouts near here'), l);
+  }
   function drawOut() {
     var host = $('out-in'), d = outs[outTab]; host.textContent = ''; document.querySelectorAll('#out-tabs button').forEach(function (b) { b.setAttribute('aria-selected', String(b.textContent === outTab)); });
+    if (outTab === 'Here') best1(host);   // these are on the page already, so they wait for nobody
     if (!d) { host.appendChild(h('p', 'ui-empty', 'Asking round')); return; }
     var part = function (title, rows, what, name) {
       if (!rows.length) return; var id = outTab + title; host.appendChild(h('h3', '', title + ', ' + rows.length));
@@ -891,7 +921,7 @@
   var which = [];   // the boats a search came to, when it was more than one
   function drawWhich(page) { $('which-in').textContent = ''; pages($('which-in'), which, page, drawWhich, function (r) { return line2(r, 'ship', r[0][1] || 'Boat ' + r[0][0], function () { $('which').close(); go('ship', r[0]); }); }); }
   $('find').addEventListener('submit', function (e) {
-    e.preventDefault(); var q = $('q').value.trim(), c = map.getCenter().wrap(); if (!q) return; $('q').blur(); note('Looking for ' + q);
+    e.preventDefault(); var q = $('q').value.trim(), c = map.getCenter().wrap(); if (!q) return; $('q').blur(); note('Looking for ' + q); lately = [q.toUpperCase()].concat(lately.filter(function (l) { return l !== q.toUpperCase(); })).slice(0, 5); keep({ lately: lately });
     get('/radar/find?q=' + encodeURIComponent(q) + '&lat=' + c.lat.toFixed(2) + '&lon=' + c.lng.toFixed(2), 25000).then(function (d) {
       if (d.airport) { note(''); go('field', d.airport); }
       else if (d.plane) { note(''); go('plane', d.plane); }
@@ -901,6 +931,35 @@
       else note(d.route ? (d.route.number || d.route.icao) + ' flies ' + d.route.from.town + ' to ' + d.route.to.town + '. It is not in the air just now, or no receiver can hear it.' : 'Nothing found for ' + q + '.');
     }).catch(function (e2) { note(/Timeout/.test(e2.name) ? 'That took too long. Try again.' : e2.message); });
   });
+
+  // What is already on the page is offered as the name is typed, and the last few looked for before anything is.
+  var hits = $('hits'), lately = Array.isArray(kept.lately) ? kept.lately : [];
+  function offer() {
+    var q = $('q').value.trim().toUpperCase(), tight = q.replace(/\s+/g, ''), out = [], rank = function (t) { t = String(t || '').toUpperCase(); return !t ? 9 : t === q || t === tight ? 0 : t.indexOf(tight) === 0 || t.indexOf(q) === 0 ? 1 : q.length > 2 && t.indexOf(' ' + q) >= 0 ? 2 : 9; }, best = function (xs) { return Math.min.apply(null, xs.map(rank)); };
+    if (q.length > 1) {
+      fields.forEach(function (f) { var r = best([f[1], f[0], f[2]]); if (r < 9) out.push([r, f[2], f[1] || f[0], function () { go('field', f); }]); });
+      seen('planes').forEach(function (p) { var r = best([p[1], p[2]]); if (r < 9) out.push([r + 0.1, p[1] || p[2], [p[3], p[12] & 8 ? 'On the ground' : p[6] == null ? '' : num(p[6]) + ' ft'].filter(Boolean).join(', '), function () { go('plane', p); }]); });
+      seen('ships').forEach(function (s) { var r = best([s[1]]); if (r < 9) out.push([r + 0.2, s[1], s[2], function () { go('ship', s); }]); });
+      out.sort(function (a, b) { return a[0] - b[0] || (a[1] < b[1] ? -1 : 1); }); out = out.slice(0, 6);
+    } else if (!q) out = lately.map(function (l) { return [0, l, 'Looked for before', function () { $('q').value = l; $('find').requestSubmit(); }]; });
+    hits.textContent = ''; hits.hidden = !out.length; out.forEach(function (o) { hits.appendChild(add(button('', function () { hits.hidden = true; $('q').blur(); note(''); o[3](); }, 'ui-row two'), h('span', 'what', o[1]), h('small', '', o[2]))); });
+  }
+  $('q').addEventListener('input', offer); $('q').addEventListener('focus', offer); $('find').addEventListener('submit', function () { hits.hidden = true; });
+  document.addEventListener('pointerdown', function (e) { if (!e.target.closest('#find')) hits.hidden = true; });
+  $('find').addEventListener('keydown', function (e) {
+    var all2 = [$('q')].concat(Array.from(hits.children)), i = all2.indexOf(document.activeElement); if (e.key === 'Escape') { hits.hidden = true; $('q').focus(); hits.hidden = true; e.stopPropagation(); } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !hits.hidden) { e.preventDefault(); all2[Math.max(0, Math.min(all2.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus(); } });
+  // On a computer: / looks for something, F follows, R rides along, Escape puts the card away.
+  document.addEventListener('keydown', function (e) {
+    if (up || ride || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; var k = e.key.toLowerCase(), plane1 = chosen && chosen.plane;
+    if (k === '/') { e.preventDefault(); $('q').focus(); $('q').select(); } else if (k === 'escape' && chosen) pick(); else if (k === 'f' && plane1) track(!follow); else if (k === 'r' && plane1 && !(chosen.plane[12] & 8)) rideOn();
+  });
+  // An address with something picked in it opens on that again: after a reload, or from a link sent on.
+  (function () {
+    var m = /^#(plane|ship|field)\/([\w-]{2,12})\/([^/]{1,60})$/.exec(location.hash), c = map.getCenter().wrap(), q; if (!m) return; try { q = decodeURIComponent(m[3]); } catch (e) { return; }
+    get('/radar/find?q=' + encodeURIComponent(q) + '&lat=' + c.lat.toFixed(2) + '&lon=' + c.lng.toFixed(2), 25000).then(function (d) {
+      if (chosen) return; var x = m[1] === 'field' ? d.airport : m[1] === 'plane' ? d.plane : (d.ships || []).filter(function (s) { return s[0] === m[2]; })[0]; if (x && x[0] === m[2]) go(m[1], x); else if (m[1] === 'plane') note(q + ' is not in the air just now, or no receiver can hear it.');
+    }).catch(function () {});
+  })();
 
   place(); var later; map.on('moveend', function () { if (gliding) return; count(); clearTimeout(later); later = setTimeout(function () { askPlanes(); askShips(); askFields(); }, 400); });
   setInterval(function () { if (document.hidden || !chosen || !chosen.plane) return; if (follow) { saveView(); count(); askFields(); } else uncover(); }, 4000);   // what is new along the way, and one that has flown under the card is brought out
