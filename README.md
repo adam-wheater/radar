@@ -2,7 +2,7 @@
 
 Live planes and boats on one map, on your own server, in your browser. No accounts, no keys, nothing to pay.
 
-![Planes and boats round Philadelphia, with a climbing flight picked](docs/desktop.jpg)
+![Planes over Pennsylvania, with a flight coming down picked](docs/desktop.jpg)
 
 - **Planes**: where each is now, the whole flight with its route, height, speed, what the autopilot is set to, who runs it, when it was built, and a photo.
 - **The whole world**: zoom right out and every plane in the air is there, with the night side of the Earth in shadow.
