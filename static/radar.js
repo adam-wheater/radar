@@ -874,14 +874,14 @@
   function list2() { if (!ADMIN) return; $('watching').hidden = !watched.length; $('b-more').textContent = watched.length ? 'More, ' + watched.length + ' on watch' : 'More'; var host = $('watch-list'); host.textContent = ''; var l = h('div', 'ui-list'); watched.slice(0, 10).forEach(function (w) { l.appendChild(add(h('div', 'ui-row two'), add(h('span', 'what', w.name), h('small', '', w.what === 'plane' ? 'When it lands' : 'When it stops or leaves')), add(h('span', 'end'), button('Stop', function () { send('/radar/watches/' + w.id, { method: 'DELETE' }).then(function (ws) { watched = ws; list2(); whole(); }); })))); }); host.appendChild(l); }
 
   // ---------- something rare overhead ----------
-  var overhead = null, OVERS = [['military', 'Military'], ['police', 'Police'], ['rescue', 'Ambulance and rescue'], ['giants', 'Giants: A380, 747, Antonov'], ['trouble', 'Emergencies']];
+  var rare = null, OVERS = [['military', 'Military'], ['police', 'Police'], ['rescue', 'Ambulance and rescue'], ['giants', 'Giants: A380, 747, Antonov'], ['trouble', 'Emergencies']];
   function drawOver() {
-    if (!ADMIN || !overhead) return; $('overhead').hidden = false; var host = $('over-in'); host.textContent = ''; var kinds = overhead.kinds || [], c = map.getCenter().wrap(), chips = h('div', 'rd-chips'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'What to tell me about');
-    OVERS.forEach(function (k) { var on = kinds.indexOf(k[0]) >= 0, b = button(k[1], function () { saveOver(on ? kinds.filter(function (x) { return x !== k[0]; }) : kinds.concat(k[0]), overhead.at || me || [c.lat, c.lng]); }, 'rd-chip'); b.setAttribute('aria-pressed', String(on)); chips.appendChild(b); });
-    add(host, h('p', 'ui-dim', kinds.length ? 'Your phone is told when one comes within ' + overhead.miles + ' miles of ' + (overhead.place || 'the place you picked') + '.' : 'Pick what you want to hear about, and your phone is told when one comes near.'), chips);
+    if (!ADMIN || !rare) return; $('overhead').hidden = false; var host = $('over-in'); host.textContent = ''; var kinds = rare.kinds || [], c = map.getCenter().wrap(), chips = h('div', 'rd-chips'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'What to tell me about');
+    OVERS.forEach(function (k) { var on = kinds.indexOf(k[0]) >= 0, b = button(k[1], function () { saveOver(on ? kinds.filter(function (x) { return x !== k[0]; }) : kinds.concat(k[0]), rare.at || me || [c.lat, c.lng]); }, 'rd-chip'); b.setAttribute('aria-pressed', String(on)); chips.appendChild(b); });
+    add(host, h('p', 'ui-dim', kinds.length ? 'Your phone is told when one comes within ' + rare.miles + ' miles of ' + (rare.place || 'the place you picked') + '.' : 'Pick what you want to hear about, and your phone is told when one comes near.'), chips);
     if (kinds.length) host.appendChild(button(me ? 'Move it to where I am' : 'Move it to the middle of the map', function () { saveOver(kinds, me || [c.lat, c.lng]); }, 'btn'));
   }
-  function saveOver(kinds, where1) { send('/radar/overhead', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kinds: kinds, lat: +where1[0].toFixed(3), lon: +where1[1].toFixed(3) }) }).then(function (o) { overhead = o; drawOver(); }).catch(function (e) { ui.toast(e.message, 'err'); }); }
+  function saveOver(kinds, where1) { send('/radar/overhead', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kinds: kinds, lat: +where1[0].toFixed(3), lon: +where1[1].toFixed(3) }) }).then(function (o) { rare = o; drawOver(); }).catch(function (e) { ui.toast(e.message, 'err'); }); }
 
   // ---------- the controls ----------
   ['planes', 'ships'].forEach(function (k) { var b = $('t-' + k); b.setAttribute('aria-pressed', String(show[k]));
@@ -982,5 +982,5 @@
   setInterval(function () { if (document.hidden || !chosen || !chosen.plane) return; if (follow) { saveView(); count(); askFields(); } else uncover(); }, 4000);   // what is new along the way, and one that has flown under the card is brought out
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { askPlanes(); askShips(); } });
   setInterval(askPlanes, 5000); setInterval(askShips, 20000); askPlanes(); askShips(); askFields();
-  getTowers().catch(function () {}); if (ADMIN) get('/radar/overhead').then(function (o) { overhead = o; drawOver(); }).catch(function () {}); if (ADMIN) get('/radar/watches').then(function (ws) { watched = ws; list2(); }).catch(function () {});
+  getTowers().catch(function () {}); if (ADMIN) get('/radar/overhead').then(function (o) { rare = o; drawOver(); }).catch(function () {}); if (ADMIN) get('/radar/watches').then(function (ws) { watched = ws; list2(); }).catch(function () {});
 })();

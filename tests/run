@@ -6,4 +6,7 @@ PY=python3; for p in /opt/radar/venv/bin/python .venv/bin/python; do [ -x "$p" ]
 "$PY" test_radar.py
 "$PY" radar-data --check
 "$PY" tests/fence.py
-if command -v node >/dev/null; then node --check static/radar.js; fi
+if command -v node >/dev/null; then
+  node --check static/radar.js
+  sed 's/^  var /  let /' static/radar.js | node --check -   # the same name given twice in the page's outer scope, where the second quietly wipes out the first
+fi
