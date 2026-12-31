@@ -98,7 +98,13 @@
   function slip(p) { var e = slips[p[0]], k = e ? 1 - (Date.now() - e[3]) / 1500 : 0; return k > 0 ? [e[0], e[1], e[2]].map(function (v) { return v * k * k * (3 - 2 * k); }) : null; }
   function dead(p, since) { var q = carried(p, since), e = !since && slip(p); return e ? [q[0] + e[0], q[1] + e[1]] : q; }
   function nose(p) { var e = p[8] != null && slip(p); return e ? p[8] + e[2] : p[8]; }
+  // One of my flights that no receiver can hear, over an ocean say: p[16] is where and when it was last heard and where it is going, and it is put where it should be by now.
+  function reckon(p) {
+    var g = p[16], way2 = g.way, i = Math.min(0.98, Math.max(0, (Date.now() / 1000 - g.seen) / g.takes)) * (way2.length - 1), n = Math.min(way2.length - 2, Math.floor(i)), a = way2[n], b = way2[n + 1], k = i - n;
+    p[8] = (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI + 360) % 360; p[4] = a[0] + (b[0] - a[0]) * k; p[5] = a[1] + (b[1] - a[1]) * k; return [p[4], p[5]];
+  }
   function carried(p, since) {   // from its last fix, for up to a minute. `since`: when that was, if not the map's own last answer
+    if (p[16]) return reckon(p);
     var s = Math.min(p[15] ? 1500 : 60, (Date.now() - (since || p[15] || at)) / 1000 + p[13]); if (!p[7] || p[8] == null || p[12] & 8) return [p[4], p[5]];
     var d = p[7] * s / 3600 / 60, a = p[8] * Math.PI / 180; return [p[4] + d * Math.cos(a), p[5] + d * Math.sin(a) / Math.cos(p[4] * Math.PI / 180)];
   }
@@ -192,7 +198,7 @@
       if (!dim) strokes(line.path, 'rgba(8,14,26,.75)', 7); else if (line.sea) strokes(line.path, 'rgba(63,224,197,.22)', 11);
       if (line.sea) strokes(line.path, '#7ff5de', 3);
       else for (var i = 0; i < line.path.length - 1;) { var c = band(line.path[i + 1][2]), j = i + 1; while (j < line.path.length - 1 && band(line.path[j + 1][2]) === c) j++; var leg = line.path.slice(i, j + 1); if (dim) { ctx.globalAlpha = 0.22; strokes(leg, c, 12); ctx.globalAlpha = 1; } strokes(leg, c, 3.5); i = j; }   // the colour of the height it was at
-      if (chosen && chosen.plane && line.path.length) strokes([line.path[line.path.length - 1], dead(chosen.plane)], tint(chosen.plane), 3);
+      if (chosen && chosen.plane && line.path.length) strokes(chosen.plane[16] ? chosen.plane[16].way.filter(function (q, i, all) { return i / (all.length - 1) < (Date.now() / 1000 - chosen.plane[16].seen) / chosen.plane[16].takes; }).concat([dead(chosen.plane)]) : [line.path[line.path.length - 1], dead(chosen.plane)], tint(chosen.plane), 3, chosen.plane[16] ? [3, 7] : null);
     }
     if (turning) beamAt = (beam.getAnimations()[0] ? beam.getAnimations()[0].currentTime : 0) % 5000 * 0.072;
     if (z >= 6 && planes.length < 700) seen('planes').forEach(function (p) {   // where it has really been since this page has been watching, fading out behind it
@@ -287,11 +293,11 @@
       return get('/radar/planes?lat=' + c.lat.toFixed(3) + '&lon=' + c.lng.toFixed(3) + '&nm=' + Math.ceil(far) + (chosen && chosen.plane ? '&on=' + chosen.id : '') + (far1 ? '&only=' + far1 : '')).then(function (d) {
         if (want !== only.planes.join()) return; fetched.planes = want;   // the filter was changed while this was on its way
         var were = {}, now1 = Date.now(); planes.forEach(function (p) { were[p[0]] = dead(p).concat(nose(p)); });
-        planes = withAll(d.planes); heardOnce = true; at = now1 - (d.now - d.at) * 1000; slips = {};
+        planes = withAll(d.planes); var gone1 = chosen && chosen.plane && chosen.plane[16]; if (gone1 && !planes.some(function (p) { return p[0] === chosen.id; })) planes.push(chosen.plane); heardOnce = true; at = now1 - (d.now - d.at) * 1000; slips = {};
         planes.forEach(function (p) { var w = were[p[0]], q = w && carried(p); if (w && Math.abs(w[0] - q[0]) < 0.05 && Math.abs(w[1] - q[1]) < 0.08) slips[p[0]] = [w[0] - q[0], w[1] - q[1], p[8] == null || w[2] == null ? 0 : ((w[2] - p[8] + 540) % 360 + 360) % 360 - 180, now1]; });
         var was = Date.now() - heard < 30000 ? tails : {}; heard = Date.now(); tails = {}; planes.forEach(function (p) { var t = was[p[0]] || [], l = t[t.length - 1]; if (!l || l[0] !== p[4] || l[1] !== p[5]) t = t.concat([[p[4], p[5]]]).slice(-36); tails[p[0]] = t; });
         state('Live', 'green'); mapNote(world() && all && all.planes.length ? '' : far > d.reach * 1.15 ? 'Planes within ' + Math.round(d.reach * NM) + ' miles of the middle. Zoom in for the rest.' : show.ships ? short : '');
-        if (chosen && chosen.plane) { var p = planes.filter(function (x) { return x[0] === chosen.id; })[0]; if (p) { chosen.plane = p; chosen.cockpit = d.cockpit; figures(); } }
+        if (chosen && chosen.plane) { var p = planes.filter(function (x) { return x[0] === chosen.id; })[0]; if (p) { chosen.plane = p; chosen.cockpit = d.cockpit; if (gone1 && !p[16]) whole(); else figures(); } }
         count(); draw(); goOut();
       }).catch(function (e) { state('No planes', 'yellow'); mapNote(/Timeout|Abort|Type/.test(e.name) ? 'The connection dropped. It tries again by itself.' : e.message); });
     });
@@ -352,11 +358,17 @@
     chosen = x ? { what: what, id: x[0], plane: what === 'plane' ? x : null, ship: what === 'ship' ? x : null, field: what === 'field' ? x : null } : null; follow = false; panned = false; ghost = null; playing = 0; more = null; line = null; tab = 'Now'; live = []; said = {}; scope();
     history.replaceState(null, '', x ? '#' + what + '/' + x[0] + '/' + encodeURIComponent(what === 'plane' ? x[1] || x[2] : what === 'ship' ? x[1] || x[0] : x[1] || x[0]) : location.pathname + location.search);
     card.hidden = !x; size = 'peek'; if (!x) { settle(); draw(); return; } whole(); draw(); var id = x[0], mine = function () { return chosen && chosen.id === id; };
-    if (what === 'plane') { get('/radar/plane/' + id + '?cs=' + encodeURIComponent(x[1]) + '&lat=' + x[4] + '&lon=' + x[5], 25000).then(function (d) { if (!mine()) return; more = d; var f = d.flight; line = { path: f.path.map(function (t) { return [t[1], t[2], t[3]]; }), ahead: f.to ? arc(dead(chosen.plane), f.to.at) : null, ends: [f.from, f.to].filter(Boolean).map(function (e) { return e.at.concat(e.code); }) }; whole(); draw(); if (d.look) look(id, x[3]); }).catch(function () {}); askPlanes(); }
+    if (what === 'plane') { get('/radar/plane/' + id + '?cs=' + encodeURIComponent(x[1]) + '&lat=' + x[4] + '&lon=' + x[5], 25000).then(function (d) { if (!mine()) return; more = d; var f = d.flight; known(f, id); line = { path: f.path.map(function (t) { return [t[1], t[2], t[3]]; }), ahead: f.to ? arc(dead(chosen.plane), f.to.at) : null, ends: [f.from, f.to].filter(Boolean).map(function (e) { return e.at.concat(e.code); }) }; whole(); draw(); if (d.look) look(id, x[3]); }).catch(function () {}); askPlanes(); }
     if (what === 'ship') voyage(1);
     if (what === 'field') { get('/radar/airport/' + id).then(function (d) { if (mine()) { more = Object.assign(more || {}, d); whole(); } }).catch(function () {});
       get('/radar/airport/' + id + '/weather', 40000).then(function (d) { if (mine()) { more = Object.assign(more || {}, { weather: d }); whole(); } }).catch(function () {});
       get('/radar/airport/' + id + '/around').then(function (d) { if (mine()) { more = Object.assign(more || {}, { around: d }); whole(); } }).catch(function () {}); }
+  }
+  // What my own list knows of a flight that the route lists do not: its number, both ends, and where it was last heard.
+  function known(f, id) {
+    var m = mine.filter(function (x) { return x.state === 'up' && x.hex === id; })[0], last = f.path[f.path.length - 1], p = chosen.plane; if (!m || !m.to) return;
+    f.number = m.number; f.airline = m.airline; f.from = m.from; f.to = m.to; f.off = f.off || m.off; if (p[16] && m.at && (!last || m.seen > last[0])) f.path.push([m.seen, m.at[0], m.at[1], m.feet]);
+    var left = map.distance(dead(p), m.to.at), done = map.distance(m.from.at, dead(p)); f.done = Math.round(100 * done / (done + left || 1));
   }
   function voyage(days) {
     var id = chosen.id, s = chosen.ship; get('/radar/ship/' + id + '?days=' + days, 30000).then(function (d) { if (!chosen || chosen.id !== id) return; var sea = more && more.sea; more = d; more.sea = sea; line = { sea: true, path: d.track.map(function (t) { return [t[1], t[2], null]; }), ends: d.to && d.to.at ? [d.to.at.concat(d.to.name)] : [] }; whole(); draw();
@@ -511,10 +523,11 @@
     live = []; inn.textContent = '';
     card.dataset.what = chosen.what; var shut = button('', function () { pick(); }, 'rd-x'), title = h('h2', '', p ? null : name), r1 = p ? ROLE[p[14]] : s ? ROLE[s[11]] : null, chip = tag ? h('span', 'rd-tag', tag) : null; shut.setAttribute('aria-label', 'Close'); var aimB = p ? button('', function () { track(!follow); }, 'rd-x rd-aim') : null; if (aimB) { aimB.setAttribute('aria-label', follow ? 'Stop following' : 'Follow'); aimB.setAttribute('aria-pressed', String(follow)); } if (p) { title.setAttribute('aria-label', name); title.appendChild(flaps(name, 'name')); } if (chip) chip.style.background = p && p[12] & 4 ? '#e0201b' : r1 ? r1[0] : '';
     add(inn, add(h('div', 'rd-head'), add(h('div'), chip, s && s[1] ? hoist(name) : null, f ? h('span', 'rd-code', f[1] || f[0]) : null, title, sub ? h('p', '', sub) : null), aimB, bell(name), shut));
+    if (p && p[16]) inn.appendChild(h('p', 'rd-guess', 'Out of range since ' + clock(p[16].seen) + '. This is about where it should be by now.'));
     if (p && w && w.from && w.to) { var end = function (e, slot) { var b = button('', function () { go('field', [e.icao, e.code, e.name, e.at[0], e.at[1], 3]); }, 'rd-end'); b.appendChild(flaps(e.code, slot)); b.setAttribute('aria-label', e.name); return add(h('span'), b, h('small', '', e.town)); }, bar = h('div', 'rd-track'); bar.style.setProperty('--done', w.done + '%'); bar.appendChild(h('i')); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', w.done + '% of the way');
       add(inn, add(h('div', 'rd-way'), end(w.from, 'from'), bar, end(w.to, 'to'))); }
     var fb = p ? button(follow ? 'Stop following' : 'Follow', function () { track(!follow); }, follow ? 'btn' : 'btn btn-primary') : null;
-    var acts = add(h('div', 'rd-do'), fb, p && !(p[12] & 8) ? button('Ride along', rideOn, 'btn') : null, line && line.path.length > 1 ? button(p ? 'Whole flight' : 'Whole trail', fit) : null, f && towers && towers.atc.some(function (t) { return t.icao === f[0]; }) ? button('Hear the tower', function () { listen(towers.atc.filter(function (t) { return t.icao === f[0]; })[0]); }, 'btn btn-primary') : null); if (p || s) { var fig = big(); live.push({ el: fig, as: big }); inn.appendChild(fig); } if (acts.children.length) inn.appendChild(acts);
+    var acts = add(h('div', 'rd-do'), fb, p && !(p[12] & 8) && !p[16] ? button('Ride along', rideOn, 'btn') : null, line && line.path.length > 1 ? button(p ? 'Whole flight' : 'Whole trail', fit) : null, f && towers && towers.atc.some(function (t) { return t.icao === f[0]; }) ? button('Hear the tower', function () { listen(towers.atc.filter(function (t) { return t.icao === f[0]; })[0]); }, 'btn btn-primary') : null); if (p || s) { var fig = big(); live.push({ el: fig, as: big }); inn.appendChild(fig); } if (acts.children.length) inn.appendChild(acts);
     var panes = PANES[chosen.what], seg = h('div', 'ui-seg'), pane = h('div', 'rd-pane'); seg.setAttribute('role', 'tablist');
     Object.keys(panes).forEach(function (n) { var b = button(n, function () { tab = n; whole(); }, ''); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === n)); seg.appendChild(b); });
     pane.setAttribute('role', 'tabpanel'); panes[tab]().forEach(function (e) { if (e) pane.appendChild(e); }); add(inn, seg, pane); inn.scrollTop = top; settle(); uncover();
@@ -902,7 +915,7 @@
   }
   function fate(f) {   // where it has got to, in words
     var t = f.now || f.time, there = f.way === 'arrival' ? 'Reaches Sydney ' + f.terminal + ' at ' : 'Leaves Sydney ' + f.terminal + ' at ';
-    if (f.state === 'due' && f.stop) return 'Landed at ' + f.stop + ' on the way'; if (f.state === 'down') return 'Landed ' + clock(f.landed); if (f.state === 'up') return 'In the air' + (f.lands ? ', lands about ' + clock(f.lands) : ''); if (f.state === 'lost') return f.status === 'Cancelled' ? 'Cancelled' : 'Over. Radar did not see it land';
+    if (f.state === 'due' && f.stop) return 'Landed at ' + f.stop + ' on the way'; if (f.state === 'down') return 'Landed ' + clock(f.landed); if (f.state === 'up') return 'In the air' + (f.lands ? ', lands about ' + clock(f.lands) : '') + (Date.now() / 1000 - f.seen > 600 ? '. Out of range since ' + clock(f.seen) : ''); if (f.state === 'lost') return f.status === 'Cancelled' ? 'Cancelled' : 'Over. Radar did not see it land';
     return t ? [there + t + (f.now && f.now !== f.time ? ', was ' + f.time : ''), f.status].filter(Boolean).join('. ') : 'Radar looks for it in the air that day';
   }
   function seek(f) {   // one that ought to be up by now and has not been heard by its number
@@ -919,7 +932,7 @@
       var when = new Date(f.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }), off = button('', function () { off.disabled = true; send('/radar/flights/' + f.id, { method: 'DELETE' }).then(gotMine).catch(function (e) { off.disabled = false; ui.toast(e.message, 'err'); }); }, 'rd-x');
       off.setAttribute('aria-label', 'Take ' + f.number + ' on ' + when + ' off the list'); off.title = 'Take it off the list';
       return add(h('div', 'ui-row two'), add(h('span', 'what', f.number + (f.to ? ', ' + f.from.town + ' to ' + f.to.town : f.town ? ', ' + f.town : '')), h('small', '', when + '. ' + fate(f)), f.also && f.also.length ? h('small', '', 'Also ' + f.also.join(', ')) : null),
-        add(h('span', 'end'), f.state === 'up' ? button('Map', function () { get('/radar/find?q=' + encodeURIComponent(f.call), 25000).then(function (d) { if (!d.plane) throw new Error('No receiver can hear it just now.'); $('mine').close(); go('plane', d.plane); }).catch(function (e) { ui.toast(e.message, 'err'); }); }) : f.state === 'due' && Math.abs(new Date(f.date + 'T12:00:00Z') - Date.now()) < 1296e5 ? seek(f) : null, off));
+        add(h('span', 'end'), f.state === 'up' ? button('Map', function () { get('/radar/find?q=' + encodeURIComponent(f.call), 25000).then(function (d) { if (d.plane) { $('mine').close(); go('plane', d.plane); return; } return lostOne(f.call).then(function (yes) { if (!yes) throw new Error('No receiver can hear it just now.'); $('mine').close(); }); }).catch(function (e) { ui.toast(e.message, 'err'); }); }) : f.state === 'due' && Math.abs(new Date(f.date + 'T12:00:00Z') - Date.now()) < 1296e5 ? seek(f) : null, off));
     });
     add(host, h('p', 'ui-dim', 'Times on the board are Sydney\'s. Only flights to or from Sydney have a board, about a week ahead. Any other is looked for in the air on its day.'));
   }
@@ -942,6 +955,15 @@
   function showDays(b) { drawDays(b, 0); $('days').showModal(); }
   var which = [];   // the boats a search came to, when it was more than one
   function drawWhich(page) { $('which-in').textContent = ''; pages($('which-in'), which, page, drawWhich, function (r) { return line2(r, 'ship', r[0][1] || 'Boat ' + r[0][0], function () { $('which').close(); go('ship', r[0]); }); }); }
+  // One of my flights that is up, by its number, any other it is sold under, or what it calls itself.
+  function mineBy(q) { q = q.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])0+(?=\d)/, '$1'); return mine.filter(function (f) { return f.state === 'up' && [f.number.replace(/^(..)0+(?=\d)/, '$1'), f.call].concat(f.also || []).indexOf(q) >= 0; })[0]; }
+  function lostOne(q) {   // shows it where it should be by now; false if it is not one of mine or too little is known
+    if (!ADMIN) return Promise.resolve(false);
+    return askMine().then(function () {
+      var f = mineBy(q), takes = f && f.lands - 600 - f.seen; if (!f || !f.to || !f.at || !(takes > 0)) return false;
+      var p = [f.hex, f.call, '', '', f.at[0], f.at[1], f.feet, Math.round(map.distance(f.at, f.to.at) / 1852 / takes * 3600), 0, null, '', 3, 0, 0, '', undefined, { seen: f.seen, takes: takes, way: arc(f.at, f.to.at) }]; reckon(p); go('plane', p); return true;
+    }).catch(function () { return false; });
+  }
   // A flight nobody is calling by its number: the planes it may be, to pick from. `f` is one of my flights, which is then followed as the one picked.
   function showMaybe(d, f) {
     var no = d.route.number || d.route.icao, host = $('which-in'); host.textContent = '';
@@ -955,11 +977,12 @@
   }
   $('find').addEventListener('submit', function (e) {
     e.preventDefault(); var q = $('q').value.trim(), c = map.getCenter().wrap(); if (!q) return; $('q').blur(); note('Looking for ' + q); lately = [q.toUpperCase()].concat(lately.filter(function (l) { return l !== q.toUpperCase(); })).slice(0, 5); keep({ lately: lately });
-    get('/radar/find?q=' + encodeURIComponent(q) + '&lat=' + c.lat.toFixed(2) + '&lon=' + c.lng.toFixed(2), 45000).then(function (d) {
+    var own = mineBy(q); get('/radar/find?q=' + encodeURIComponent(own ? own.call : q) + '&lat=' + c.lat.toFixed(2) + '&lon=' + c.lng.toFixed(2), 45000).then(function (d) {
       if (d.airport) { note(''); go('field', d.airport); }
       else if (d.plane) { note(''); go('plane', d.plane); }
       else if (d.ships.length === 1) { note(''); go('ship', d.ships[0]); }
       else if (d.ships.length) { note(''); var c2 = [c.lat, c.lng]; which = d.ships.map(function (s) { return [s, s[2], silent(s) ? 'Last heard ' + since(s) : reach(miles(c2, [s[3], s[4]])) + ' away']; }); drawWhich(0); $('which').showModal(); }
+      else if (own) return lostOne(q).then(function (yes) { note(yes ? '' : q + ' is in the air, but no receiver can hear it just now.'); });
       else if (d.maybe.length) { note(''); showMaybe(d); }
       else if (d.board) { note(''); showDays(d.board); }
       else note(d.route ? (d.route.number || d.route.icao) + ' flies ' + d.route.from.town + ' to ' + d.route.to.town + '. It is not in the air just now, or no receiver can hear it.' : 'Nothing found for ' + q + '.');
@@ -985,13 +1008,13 @@
   // On a computer: / looks for something, F follows, R rides along, Escape puts the card away.
   document.addEventListener('keydown', function (e) {
     if (up || ride || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; var k = e.key.toLowerCase(), plane1 = chosen && chosen.plane;
-    if (k === '/') { e.preventDefault(); $('q').focus(); $('q').select(); } else if (k === 'escape' && chosen) pick(); else if (k === 'f' && plane1) track(!follow); else if (k === 'r' && plane1 && !(chosen.plane[12] & 8)) rideOn();
+    if (k === '/') { e.preventDefault(); $('q').focus(); $('q').select(); } else if (k === 'escape' && chosen) pick(); else if (k === 'f' && plane1) track(!follow); else if (k === 'r' && plane1 && !(chosen.plane[12] & 8) && !plane1[16]) rideOn();
   });
   // An address with something picked in it opens on that again: after a reload, or from a link sent on.
   (function () {
     var m = /^#(plane|ship|field)\/([\w-]{2,12})\/([^/]{1,60})$/.exec(location.hash), c = map.getCenter().wrap(), q; if (!m) return; try { q = decodeURIComponent(m[3]); } catch (e) { return; }
     get('/radar/find?q=' + encodeURIComponent(q) + '&lat=' + c.lat.toFixed(2) + '&lon=' + c.lng.toFixed(2), 25000).then(function (d) {
-      if (chosen) return; var x = m[1] === 'field' ? d.airport : m[1] === 'plane' ? d.plane : (d.ships || []).filter(function (s) { return s[0] === m[2]; })[0]; if (x && x[0] === m[2]) go(m[1], x); else if (m[1] === 'plane') note(q + ' is not in the air just now, or no receiver can hear it.');
+      if (chosen) return; var x = m[1] === 'field' ? d.airport : m[1] === 'plane' ? d.plane : (d.ships || []).filter(function (s) { return s[0] === m[2]; })[0]; if (x && x[0] === m[2]) go(m[1], x); else if (m[1] === 'plane') lostOne(q).then(function (yes) { if (!yes) note(q + ' is not in the air just now, or no receiver can hear it.'); });
     }).catch(function () {});
   })();
 

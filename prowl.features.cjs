@@ -238,6 +238,12 @@ module.exports = [
     proof: [{ text: "BA9999, London to New York" }, { text: "In the air" }],
   },
   {
+    name: "A flight of mine that nobody can hear is shown where it should be by now",
+    where: "Radar, the search box, a flight number of mine over the sea",
+    steps: [{ goto: "/radar?lost" }, { waitFor: "#n-planes:not(:empty)" }, { wait: 800 }, { fill: "#q", value: "BA8888" }, { click: "#q" }, { press: "Enter" }, { waitFor: ".rd-guess" }, { waitFor: ".rd-way" }, { wait: 6000 }],
+    proof: [{ text: "Out of range since" }, { count: "button:has-text('Show it')", is: 0 }, { text: "JFK" }, { count: ".rd-guess", is: 1 }, { count: ".rd-do .btn:has-text('Ride along')", is: 0 }],
+  },
+  {
     name: "A flight comes off My flights",
     where: "Radar, My flights, the cross",
     steps: [...start, { click: "#b-mine" }, { fill: "#mine-no", value: "BA117" }, { click: "#mine-go" }, { waitFor: "#mine-in .ui-row" }, { click: "#mine-in .rd-x" }, { waitFor: "#mine-in .ui-empty" }],

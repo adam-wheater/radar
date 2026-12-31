@@ -98,6 +98,7 @@ browser ──> app.py ──> radar.py ──> the feeds
 - **Between answers each plane is moved on** along its heading, so the map does not jump. Everything is painted on one canvas, so hundreds of them move smoothly on a phone.
 - **A flight's route is checked before it is shown.** Flight numbers are reused, and a list once put a plane over Wales on its way from Charlotte to Atlanta. If the plane could not be on that route, the route is dropped.
 - **A flight that hides its number is still found.** Many airlines have a flight call itself letters that change by the day. Radar then looks for that airline's planes going that way which were seen to take off from the right airport, and asks which is yours. It never picks for you.
+- **A flight of yours that no receiver can hear stays on the map.** Over an ocean it is put where it should be by now, along the shortest way at the speed it was going, and the card says so and since when. It goes back to the real thing as soon as it is heard.
 - **Warships are asked for by country and by number**, because half of them send no name. Navies switch their transmitters off in harbour, so one last heard lying still stays on the map for a month, faded, with how long ago that was.
 - **A photo is of the thing itself or it says it is not.** Registrations and ship names are reused, so a match on the name alone is not enough. If there is none of this plane, it shows one of its type and says so.
 

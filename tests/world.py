@@ -21,6 +21,13 @@ BOATS = [(232000001, "SEVERN TRADER", 70, 51.40, -3.05, 11.2, 60, "GBAVO", 120, 
          (503003480, "INFOTRACK", 36, -34.60, 151.10, 18.2, 200, "", 30, 0), (503011250, "ALIVE", 36, -34.30, 151.20, 14.1, 195, "", 21, 0), (503026050, "SHIMMER", 36, -33.85, 151.25, 0, 0, "", 16, 0)]
 
 
+def lost():
+    """One of my flights, London to New York, that nobody has heard for an hour."""
+    end = lambda code, icao, town, at: {"code": code, "icao": icao, "name": town, "town": town, "country": "", "at": at}
+    return {"id": "BA8888-2027-01-01", "number": "BA8888", "date": time.strftime("%Y-%m-%d"), "state": "up", "airline": "British Airways", "from": end("LHR", "EGLL", "London", [51.4706, -0.4619]), "to": end("JFK", "KJFK", "New York", [40.6398, -73.7789]),
+            "calls": ["BAW8888"], "hex": "400f03", "call": "BAW8XY", "off": round(time.time()) - 7200, "at": [53.4, -15.0], "feet": 36000, "seen": round(time.time()) - 3600, "lands": round(time.time()) + 13800}
+
+
 def ac(p):
     return {"hex": p[0], "flight": p[1], "r": p[2], "t": p[3], "lat": p[4], "lon": p[5], "alt_baro": p[6], "gs": p[7], "track": p[8], "baro_rate": p[9], "category": p[10], "dbFlags": p[11], "squawk": "2200", "seen_pos": 0.3, "emergency": "none"}
 
