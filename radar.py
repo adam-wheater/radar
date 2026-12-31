@@ -280,6 +280,11 @@ def calls(ticket):
     return [who + ticket[2:] for who, (sold, _) in FLOWN_BY.items() if ticket[:2] == sold and ticket[2:].isdigit()]
 
 
+def short(ticket):
+    """LH011 is LH11. An American registration keeps its noughts: N1001 is not N11."""
+    return re.sub(r"^(?!N\d)([A-Z]{3}|[A-Z]{2}|[A-Z]\d|\d[A-Z])0+(?=\d)", r"\1", ticket)
+
+
 def _between(callsign, ends):
     ends = ends.split("-")
     a, b = (book("SELECT * FROM airports WHERE icao = ?", ends[k]) for k in (0, -1))
@@ -331,6 +336,38 @@ def on_way(r, at):
     Charlotte to Atlanta. The way through here may be a quarter longer than straight there, plus room to go round."""
     whole = nm(r["from"]["at"], r["to"]["at"])
     return nm(r["from"]["at"], at) + nm(at, r["to"]["at"]) <= whole * 1.25 + 100
+
+
+def _towards(a, b):
+    """The heading to set off on from one place to another."""
+    p, q, w = math.radians(a[0]), math.radians(b[0]), math.radians(b[1] - a[1])
+    return math.degrees(math.atan2(math.sin(w) * math.cos(q), math.cos(p) * math.sin(q) - math.sin(p) * math.cos(q) * math.cos(w))) % 360
+
+
+def disguised(r):
+    """The planes that may be a flight nobody is calling by its number: [[row, when it took off or None]]. Many airlines have a flight call
+    itself something with letters in it, another each day and on no list. So: the airline's planes with such a name that are on the way
+    there and were seen to leave the right airport, or, where that was seen of none of them, those it was not seen of."""
+    who, a, b = r["icao"][:3], r["from"]["at"], r["to"]["at"]
+    if not re.fullmatch(r"[A-Z]{3}", who):
+        return []
+    try:
+        sky = aloft()["planes"]
+    except OSError:
+        return []
+    def off_way(p):   # one just off may be pointing anywhere
+        return nm(a, p[2:4]) > 60 and p[6] is not None and abs((p[6] - _towards(p[2:4], b) + 180) % 360 - 180) > 75
+    near = [p for p in sky if p[1].startswith(who) and not p[1][3:].isdigit() and on_way(r, p[2:4]) and not off_way(p)]
+    near = sorted(near, key=lambda p: nm(a, p[2:4]) + nm(p[2:4], b))[:6]   # each costs one of OpenSky's hundred tracks a day
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        came = list(pool.map(lambda p: flight(p[0], p[1], p[2:4]), near))
+    got = [(p, f) for p, f in zip(near, came) if (not f["sure"] or f["from"]["icao"] == r["from"]["icao"]) and (not f["to"] or f["to"]["icao"] == r["to"]["icao"])]
+    got = [x for x in got if x[1]["sure"]] or got
+    try:
+        now = {x[0]: x for x in map(row, _ask("hex", ",".join(p[0] for p, _ in got))[0]) if x} if got else {}
+    except OSError:
+        now = {}
+    return [[now.get(p[0]) or [p[0], p[1], "", "", p[2], p[3], p[4], p[5], p[6], None, "", 0, 0, p[8], p[7]], f["off"]] for p, f in got]
 
 
 def _model(maker, kind):
@@ -489,10 +526,10 @@ def photo(key):
 
 
 def find(q, near=(51.5, -0.12)):
-    """A flight number, callsign, registration, airport or boat's name: {plane, route, ships, airport, board}."""
+    """A flight number, callsign, registration, airport or boat's name: {plane, route, ships, airport, board, maybe}."""
     q = re.sub(r"\s+", " ", q.strip().upper())[:40]
-    tight = re.sub(r"[^A-Z0-9-]", "", q)
-    out = {"plane": None, "route": None, "ships": [], "airport": None, "board": None}
+    tight = short(re.sub(r"[^A-Z0-9-]", "", q))
+    out = {"plane": None, "route": None, "ships": [], "airport": None, "board": None, "maybe": []}
     def field(sql, *a):
         x = (book(f"SELECT * FROM airports WHERE {sql} ORDER BY size DESC LIMIT 1", *a) or [None])[0]
         return x and [x["icao"], x["iata"], x["name"], x["lat"], x["lon"], x["size"]]
@@ -522,6 +559,8 @@ def find(q, near=(51.5, -0.12)):
     out["board"] = timetable(ticket, out["route"])
     if out["board"] and out["board"]["number"] != ticket:   # asked for by another airline's number: NZ1869 is QF1513
         out["plane"] = up([("callsign", x) for x in calls(out["board"]["number"])])
+    if out["route"] and not out["plane"]:
+        out["maybe"] = disguised(out["route"])
     if out["board"]:
         return out
     if len(q) >= 3 and not out["route"]:
@@ -1593,6 +1632,7 @@ def _sun(at):
 
 
 def _ways_of(ticket):
+    ticket = short(ticket)
     return next((r for r in map(standing, calls(ticket)) if r), None) or route(ticket)
 
 
@@ -1626,7 +1666,7 @@ def _learn(f, now):
 def fly(ticket, date, arrives=False, now=None):
     """Adds a flight to mine, by any number it is sold under and the day it leaves, or the day it reaches Sydney if `arrives`."""
     now = now or time.time()
-    ticket = re.sub(r"[^A-Z0-9]", "", ticket.upper())
+    ticket = short(re.sub(r"[^A-Z0-9]", "", ticket.upper()))
     ticket = number(ticket) or ticket
     if not re.fullmatch(r"(?=.*[A-Z])[A-Z0-9]{2}\d{1,4}", ticket):
         raise ValueError("A flight number is two letters or digits and up to four digits, like QF1 or BA15.")
@@ -1654,6 +1694,19 @@ def fly(ticket, date, arrives=False, now=None):
 def unfly(id_):
     with _watch_lock:
         _save_watches([f for f in watches(MINE) if f["id"] != id_], MINE)
+
+
+def this_one(id_, hex_, now=None):
+    """A flight of mine is that plane, says whoever is looking: for one that calls itself something else, which no list could tell."""
+    now = now or time.time()
+    f = next((f for f in watches(MINE) if f["id"] == id_), None)
+    p = next((x for x in map(row, _ask("hex", hex_)[0]) if x), None)
+    if not f or f["state"] != "due" or not p or p[12] & 8:
+        raise ValueError("That plane is not in the air just now, or the flight is off your list.")
+    came = flight(p[0], p[1], p[4:6])
+    f.update(state="up", hex=p[0], call=p[1], off=came["off"] or round(now - (nm(f["from"]["at"], p[4:6]) / 450 * 3600 if f.get("from") else 0)), at=p[4:6], feet=p[6], seen=round(now))
+    with _watch_lock:
+        _save_watches([f if x["id"] == id_ else x for x in watches(MINE)], MINE)
 
 
 def _late(f):
@@ -1724,6 +1777,7 @@ def check_flights(now=None):
     """Once a minute, with the watches: [(title, message)] for mine. A flight that is over stays on the list until it is taken off."""
     now, told = now or time.time(), []
     mine = [f for f in watches(MINE) if f["state"] in ("due", "up")]
+    was = {f["id"]: json.dumps(f) for f in mine}
     for f in mine:
         try:
             told += _one_flight(f, now)
@@ -1732,7 +1786,7 @@ def check_flights(now=None):
     if mine:
         with _watch_lock:
             new = {f["id"]: f for f in mine}
-            _save_watches([new.get(f["id"], f) for f in watches(MINE)], MINE)
+            _save_watches([new[f["id"]] if was.get(f["id"]) == json.dumps(f) else f for f in watches(MINE)], MINE)   # one changed by hand meanwhile stays as it was put
     return told
 
 

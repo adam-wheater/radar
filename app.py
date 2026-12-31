@@ -294,6 +294,23 @@ def fly(f: Mine, request: Request):
     return radar.watches(radar.MINE)
 
 
+class Which(BaseModel):
+    id: str = Field(max_length=24)
+    hex: str = Field(pattern=r"^[0-9a-f]{6}$")
+
+
+@app.post("/radar/flights/plane")
+def this_one(w: Which, request: Request):
+    admin(request)
+    def make():
+        try:
+            radar.this_one(w.id, w.hex)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return radar.watches(radar.MINE)
+    return answer(make)
+
+
 @app.delete("/radar/flights/{id_}")
 def unfly(id_: str, request: Request):
     admin(request)

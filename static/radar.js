@@ -905,6 +905,11 @@
     if (f.state === 'due' && f.stop) return 'Landed at ' + f.stop + ' on the way'; if (f.state === 'down') return 'Landed ' + clock(f.landed); if (f.state === 'up') return 'In the air' + (f.lands ? ', lands about ' + clock(f.lands) : ''); if (f.state === 'lost') return f.status === 'Cancelled' ? 'Cancelled' : 'Over. Radar did not see it land';
     return t ? [there + t + (f.now && f.now !== f.time ? ', was ' + f.time : ''), f.status].filter(Boolean).join('. ') : 'Radar looks for it in the air that day';
   }
+  function seek(f) {   // one that ought to be up by now and has not been heard by its number
+    var b = button('Find it', function () { b.disabled = true; b.textContent = 'Looking'; get('/radar/find?q=' + encodeURIComponent(f.number), 45000).then(function (d) {
+      if (d.plane) { $('mine').close(); go('plane', d.plane); } else if (d.maybe.length) showMaybe(d, f); else ui.toast('No plane in the air looks like ' + f.number + ' just now.', 'err');
+    }).catch(function (e) { ui.toast(/Timeout/.test(e.name) ? 'That took too long. Try again.' : e.message, 'err'); }).then(function () { b.disabled = false; b.textContent = 'Find it'; }); }); return b;
+  }
   function drawMine() {
     var host = $('mine-in'), over = { down: 1, lost: 1 }; host.textContent = '';
     if (!mine.length) { host.appendChild(h('p', 'ui-empty', 'None yet. Add one and your phone is told when its time changes, when it is in the air and when it lands.')); return; }
@@ -914,7 +919,7 @@
       var when = new Date(f.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }), off = button('', function () { off.disabled = true; send('/radar/flights/' + f.id, { method: 'DELETE' }).then(gotMine).catch(function (e) { off.disabled = false; ui.toast(e.message, 'err'); }); }, 'rd-x');
       off.setAttribute('aria-label', 'Take ' + f.number + ' on ' + when + ' off the list'); off.title = 'Take it off the list';
       return add(h('div', 'ui-row two'), add(h('span', 'what', f.number + (f.to ? ', ' + f.from.town + ' to ' + f.to.town : f.town ? ', ' + f.town : '')), h('small', '', when + '. ' + fate(f)), f.also && f.also.length ? h('small', '', 'Also ' + f.also.join(', ')) : null),
-        add(h('span', 'end'), f.state === 'up' ? button('Map', function () { get('/radar/find?q=' + encodeURIComponent(f.call), 25000).then(function (d) { if (!d.plane) throw new Error('No receiver can hear it just now.'); $('mine').close(); go('plane', d.plane); }).catch(function (e) { ui.toast(e.message, 'err'); }); }) : null, off));
+        add(h('span', 'end'), f.state === 'up' ? button('Map', function () { get('/radar/find?q=' + encodeURIComponent(f.call), 25000).then(function (d) { if (!d.plane) throw new Error('No receiver can hear it just now.'); $('mine').close(); go('plane', d.plane); }).catch(function (e) { ui.toast(e.message, 'err'); }); }) : f.state === 'due' && Math.abs(new Date(f.date + 'T12:00:00Z') - Date.now()) < 1296e5 ? seek(f) : null, off));
     });
     add(host, h('p', 'ui-dim', 'Times on the board are Sydney\'s. Only flights to or from Sydney have a board, about a week ahead. Any other is looked for in the air on its day.'));
   }
@@ -937,13 +942,25 @@
   function showDays(b) { drawDays(b, 0); $('days').showModal(); }
   var which = [];   // the boats a search came to, when it was more than one
   function drawWhich(page) { $('which-in').textContent = ''; pages($('which-in'), which, page, drawWhich, function (r) { return line2(r, 'ship', r[0][1] || 'Boat ' + r[0][0], function () { $('which').close(); go('ship', r[0]); }); }); }
+  // A flight nobody is calling by its number: the planes it may be, to pick from. `f` is one of my flights, which is then followed as the one picked.
+  function showMaybe(d, f) {
+    var no = d.route.number || d.route.icao, host = $('which-in'); host.textContent = '';
+    add(host, h('p', '', no + ' is not using its own number just now. ' + (d.maybe.length > 1 ? 'It may be one of these' : 'It may be this one') + ', going from ' + d.route.from.town + ' towards ' + d.route.to.town + '.'));
+    d.maybe.forEach(function (m) { host.appendChild(line2([m[0], m[1] ? 'Took off ' + clock(m[1]) + ', your time' : 'Not seen taking off', m[0][2]], 'plane', m[0][1], function () {
+      var there = function () { $('which').close(); if ($('mine').open) $('mine').close(); go('plane', m[0]); }; if (!f) return there();
+      send('/radar/flights/plane', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: f.id, hex: m[0][0] }) }, 45000).then(function (fs) { gotMine(fs); ui.toast('Following it as ' + f.number + '. Your phone is told when it lands.'); there(); }).catch(function (e) { ui.toast(e.message, 'err'); });
+    })); });
+    if (d.board) host.appendChild(button('Its coming days', function () { $('which').close(); showDays(d.board); }, 'btn'));
+    $('which').showModal();
+  }
   $('find').addEventListener('submit', function (e) {
     e.preventDefault(); var q = $('q').value.trim(), c = map.getCenter().wrap(); if (!q) return; $('q').blur(); note('Looking for ' + q); lately = [q.toUpperCase()].concat(lately.filter(function (l) { return l !== q.toUpperCase(); })).slice(0, 5); keep({ lately: lately });
-    get('/radar/find?q=' + encodeURIComponent(q) + '&lat=' + c.lat.toFixed(2) + '&lon=' + c.lng.toFixed(2), 25000).then(function (d) {
+    get('/radar/find?q=' + encodeURIComponent(q) + '&lat=' + c.lat.toFixed(2) + '&lon=' + c.lng.toFixed(2), 45000).then(function (d) {
       if (d.airport) { note(''); go('field', d.airport); }
       else if (d.plane) { note(''); go('plane', d.plane); }
       else if (d.ships.length === 1) { note(''); go('ship', d.ships[0]); }
       else if (d.ships.length) { note(''); var c2 = [c.lat, c.lng]; which = d.ships.map(function (s) { return [s, s[2], silent(s) ? 'Last heard ' + since(s) : reach(miles(c2, [s[3], s[4]])) + ' away']; }); drawWhich(0); $('which').showModal(); }
+      else if (d.maybe.length) { note(''); showMaybe(d); }
       else if (d.board) { note(''); showDays(d.board); }
       else note(d.route ? (d.route.number || d.route.icao) + ' flies ' + d.route.from.town + ' to ' + d.route.to.town + '. It is not in the air just now, or no receiver can hear it.' : 'Nothing found for ' + q + '.');
     }).catch(function (e2) { note(/Timeout/.test(e2.name) ? 'That took too long. Try again.' : e2.message); });

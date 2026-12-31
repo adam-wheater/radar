@@ -226,6 +226,18 @@ module.exports = [
     proof: [{ text: "QF9999, Sydney to Melbourne" }, { count: "#mine-in .ui-row", is: 1 }],
   },
   {
+    name: "A flight that is not using its own number is found by where it took off",
+    where: "Radar, the search box, a flight number",
+    steps: [...start, { fill: "#q", value: "BA9999" }, { click: "#q" }, { press: "Enter" }, { waitFor: "#which-in .ui-row" }, { wait: 800 }, { click: "#which-in .ui-row" }, { waitFor: ".rd-head h2" }],
+    proof: [{ text: "BAW7ND" }, { count: "#which[open]", is: 0 }],
+  },
+  {
+    name: "One of My flights that goes by another name can be found and followed",
+    where: "Radar, My flights, Find it",
+    steps: [...start, { click: "#b-mine" }, { fill: "#mine-no", value: "BA09999" }, { click: "#mine-go" }, { waitFor: "#mine-in .btn:has-text('Find it')" }, { click: "#mine-in .btn:has-text('Find it')" }, { waitFor: "#which-in .ui-row" }, { wait: 800 }, { click: "#which-in .ui-row" }, { waitFor: ".rd-head h2" }, { press: "Escape" }, { wait: 500 }, { click: "#b-mine" }, { waitFor: "#mine-in .btn:has-text('Map')" }],
+    proof: [{ text: "BA9999, London to New York" }, { text: "In the air" }],
+  },
+  {
     name: "A flight comes off My flights",
     where: "Radar, My flights, the cross",
     steps: [...start, { click: "#b-mine" }, { fill: "#mine-no", value: "BA117" }, { click: "#mine-go" }, { waitFor: "#mine-in .ui-row" }, { click: "#mine-in .rd-x" }, { waitFor: "#mine-in .ui-empty" }],

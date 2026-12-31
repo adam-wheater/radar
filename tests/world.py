@@ -11,7 +11,8 @@ PLANES = [("4ca001", "RYR1AB", "EI-AAA", "B738", 51.50, -3.30, 36000, 440, 285, 
           ("407001", "GCABC", "G-CABC", "C152", 51.40, -3.22, 2000, 85, 90, 0, "A1", 0), ("40499a", "UKP21", "G-POLA", "EC35", 51.49, -3.17, 1200, 90, 20, 0, "A7", 0),
           ("406001", "HLE65", "G-WASN", "EC35", 51.44, -2.98, 900, 120, 200, 0, "A7", 0), ("43c001", "RRR2201", "ZZ171", "C17", 51.55, -2.95, 18000, 380, 120, 0, "A5", 1),
           ("400002", "EZY42", "G-EZAB", "A320", 51.384, -2.72, "ground", 0, 90, 0, "A3", 0)]
-FAR = [("ae0001", "RCH451", "05-5140", "C17", 49.44, 7.60, 28000, 430, 270, 0, "A5", 1), ("ae0002", "FORTE11", "09-2039", "Q4", 43.5, 34.0, 53000, 340, 90, 0, "A6", 1)]
+FAR = [("ae0001", "RCH451", "05-5140", "C17", 49.44, 7.60, 28000, 430, 270, 0, "A5", 1), ("ae0002", "FORTE11", "09-2039", "Q4", 43.5, 34.0, 53000, 340, 90, 0, "A6", 1),
+       ("400f02", "BAW7ND", "G-STBB", "B77W", 53.0, -14.0, 36000, 470, 285, 0, "A5", 0)]   # BA9999 to New York, which does not say so
 # number, name, AIS type, lat, lon, knots, course, going to, metres, how many days ago she was heard; the Spanish warship sends no flag
 BOATS = [(232000001, "SEVERN TRADER", 70, 51.40, -3.05, 11.2, 60, "GBAVO", 120, 0), (232000002, "RNLI LIFEBOAT 13-15", 51, 51.43, -3.16, 0, 0, "", 13, 0), (235000003, "MORNING TIDE", 36, 51.455, -3.165, 0, 0, "", 11, 0),
          (232000005, "BRISTOL SPIRIT", 60, 51.45, -2.95, 7.5, 240, "CARDIFF", 45, 0), (232000006, "SEVERN PEARL", 37, 51.46, -2.93, 0, 0, "", 12, 0), (234605000, "BRITISH WARSHIP", 35, 51.446, -3.158, 0, 0, "", 80, 12),
@@ -84,10 +85,10 @@ def get(url, timeout=8, most=0, data=None):
             return J({"points": [{"lat": 51.41, "lon": -2.99 - 0.02 * i, "sog": 6.5, "ts": now(3600 * (6 - i))} for i in range(6)]})
         return J({"vessels": [one(232000077, "CHANNEL GANNET", 51.41, -3.09, 6.5), one(232000001, "SEVERN TRADER", 51.40, -3.05, 11.2), one(232000078, "JUMPED", 51.42, -3.08, 5, "low")]})
     if host == "api.adsbdb.com":
-        if "/callsign/" in path and end in ("RYR1AB", "BAW117"):
+        if "/callsign/" in path and end in ("RYR1AB", "BAW117", "BAW9999", "BA9999"):
             port = lambda code: {"icao_code": code, "iata_code": "", "name": code, "municipality": "", "country_name": "", "latitude": 0, "longitude": 0}
-            a, b, who, iata = ("EGSS", "EIDW", "Ryanair", "FR101") if end == "RYR1AB" else ("EGLL", "KJFK", "British Airways", "BA117")
-            return J({"response": {"flightroute": {"callsign_iata": iata, "callsign_icao": end, "airline": {"name": who}, "origin": port(a), "destination": port(b)}}})
+            a, b, who, iata = ("EGSS", "EIDW", "Ryanair", "FR101") if end == "RYR1AB" else ("EGLL", "KJFK", "British Airways", "BA" + end.lstrip("BAW"))
+            return J({"response": {"flightroute": {"callsign_iata": iata, "callsign_icao": end.replace("BA9", "BAW9"), "airline": {"name": who}, "origin": port(a), "destination": port(b)}}})
         p = next((p for p in PLANES + FAR if p[0] == end), None)
         if "/aircraft/" in path and p:
             maker, model = {"B738": ("Boeing", "737-800"), "B77W": ("Boeing", "777-336ER"), "C152": ("Cessna", "152"), "EC35": ("Airbus Helicopters", "EC135 T2"), "C17": ("Boeing", "C-17A Globemaster III"), "A320": ("Airbus", "A320-214"), "Q4": ("Northrop Grumman", "RQ-4B Global Hawk")}[p[3]]
@@ -116,8 +117,10 @@ def get(url, timeout=8, most=0, data=None):
         return J({"current": {"wave_height": 0.8, "wave_direction": 240, "wave_period": 5, "sea_surface_temperature": 10}})
     if host == "opensky-network.org" and path.endswith("/states/all"):   # the whole sky: the usual few, and a line of them round the world
         far = [[f"c0{i:04x}", f"FAR{i}", "", int(time.time()), 0, -170 + i * 8.5, 40 * ((i % 5) - 2) / 2, 3000 + 200 * i, False, 230, 90, 0, None, 0, None, False, 0] for i in range(40)]
-        return J({"time": int(time.time()), "states": far + [[p[0], p[1], "", int(time.time()), 0, p[5], p[4], 9000, False, 200, 90, 0, None, 0, None, False, 0] for p in PLANES]})
+        return J({"time": int(time.time()), "states": far + [[p[0], p[1], "", int(time.time()), 0, p[5], p[4], 9000, False, 200, p[8], 0, None, 0, None, False, 0] for p in [*PLANES, FAR[2]]]})
     if host == "opensky-network.org":
+        if q.get("icao24") == "400f02":   # all the way from Heathrow
+            return J({"path": [[time.time() - 60 * (90 - i), 51.4706 + i * 0.017, -0.4619 - i * 0.15, min(11000, 400 * i), 285, i == 0] for i in range(90)]})
         p = next((p for p in PLANES if p[0] == q.get("icao24")), PLANES[0])
         return J({"path": [[time.time() - 60 * (30 - i), p[4] - 0.02 * (30 - i) * 0.1, p[5] + 0.05 * (30 - i), min(11000, 400 * i), 280, i == 0] for i in range(30)]})
     if host == "api.rainviewer.com":

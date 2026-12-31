@@ -347,6 +347,21 @@ try: radar.aloft(7000); raise SystemExit("an hour-old sky")
 except OSError: pass
 radar._get = was_get; radar._aloft.update(at=0, rest=0, asked=[], planes=[])
 
+# a flight that calls itself something else: told by the airline, the way it is going and where it took off
+assert [radar.short(x) for x in ("LH011", "BA0117", "DLH011", "N1001", "N100", "U20123", "G-STBA", "BA10", "BA0")] == ["LH11", "BA117", "DLH11", "N1001", "N100", "U2123", "G-STBA", "BA10", "BA0"]
+at_ = lambda icao, la, lo: {"code": icao, "icao": icao, "name": icao, "town": icao, "country": "", "at": [la, lo]}
+LON, NYC, PAR = at_("EGLL", 51.47, -0.46), at_("KJFK", 40.64, -73.78), at_("LFPG", 49.01, 2.55)
+kept_of = radar.aloft, radar.flight, radar._ask
+sky = lambda hex_, call, la, lo, head: [hex_, call, la, lo, 36000, 470, head, "", 5]
+radar.aloft = lambda: {"planes": [sky("a1", "BAW7ND", 53, -14, 285), sky("a2", "BAW8KL", 53, -14, 100), sky("a3", "BAW117", 53, -15, 285), sky("a4", "DLH7ND", 53, -14, 285), sky("a5", "BAW1PA", 52, -10, 285), sky("a6", "BAW2US", 53, -16, 285), sky("a7", "BAW3SA", 0, 20, 160), sky("a8", "BAW4QQ", 53, -17, 285)]}
+came = {"a1": (True, LON, None), "a5": (True, PAR, None), "a6": (True, LON, PAR), "a8": (False, None, None)}
+radar.flight = lambda h, c, at: {"sure": came[h][0], "from": came[h][1], "to": came[h][2], "off": 1000 if came[h][0] else None}
+radar._ask = lambda what, x: ([], "test")
+BA9 = {"number": "BA9999", "icao": "BAW9999", "airline": "British Airways", "from": LON, "to": NYC}
+assert [(m[0][0], m[1], len(m[0])) for m in radar.disguised(BA9)] == [("a1", 1000, 15)], radar.disguised(BA9)
+came["a1"] = came["a8"]; assert [m[0][0] for m in radar.disguised(BA9)] == ["a1", "a8"], "none seen taking off: those it was not seen of"
+radar.aloft, radar.flight, radar._ask = kept_of
+
 # my flights: from the board, into the air, onto the ground, and not taken for yesterday's
 import datetime as dt
 radar.MINE = tempfile.mkdtemp() + "/flights.json"   # never the live one
@@ -396,6 +411,15 @@ air[:] = [plane(33, -120, 20000, "XXX9")]; assert radar.check_flights(morning + 
 radar.nearest = lambda *a, **k: {"name": "Nadi", "lat": -17.75, "lon": 177.44}; air[:] = [plane(-17.75, 177.44, "ground", "XXX9")]   # a stop on the way is not the end of it
 assert radar.check_flights(morning + 41000) == [("XX9 has landed", "At Nadi.")] and mine()["state"] == "due" and mine()["stop"] == "Nadi"
 air[:] = [plane(-20, 172, 30000, "XXX9")]; assert radar.check_flights(morning + 46000)[0][0] == "XX9 to Sydney is in the air" and mine()["state"] == "up"
+radar.unfly(mine()["id"])
+# told by hand which plane it is, and a check already on its way does not undo that
+radar.fly("XX0009", "2027-01-12", now=morning); air[:] = [plane(33, -120, 20000, "XXX7ND")]
+was_one = radar._one_flight; radar._one_flight = lambda f, now: (radar.this_one(f["id"], "7c0001", now), [])[1]
+was_flight, radar.flight = radar.flight, lambda *a: {"off": None}
+radar.check_flights(morning + 7200); radar._one_flight, radar.flight = was_one, was_flight
+assert (mine()["number"], mine()["state"], mine()["call"]) == ("XX9", "up", "XXX7ND") and radar.check_flights(morning + 7260) == [] and mine()["lands"]
+try: radar.this_one(mine()["id"], "7c0001"); raise SystemExit("twice")
+except ValueError: pass
 radar.unfly(mine()["id"])
 # an arrival tapped on the board is kept by the day it left
 assert radar._leaves({**board, "date": "2027-01-14", "time": "07:00", "now": "07:00", "way": "arrival"}, radar.route(""))[1] == "2027-01-12"
