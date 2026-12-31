@@ -40,6 +40,12 @@ module.exports = [
     proof: [{ visible: "#ride-pen" }, { visible: '#ride-name[aria-label="FR101"]' }, { visible: "#ride-figs .rd-big" }, { count: "#ride-far .leaflet-tile-loaded", min: 4 }],
   },
   {
+    name: "Riding along, you can look out from the cockpit",
+    where: "Radar, a plane's card, Ride along, From the cockpit",
+    steps: [...find("EI-AAA"), { waitFor: ".rd-way" }, { click: '.rd-do button:text-is("Ride along")' }, { click: "#ride-seat" }, { wait: 1500 }],
+    proof: [{ visible: "#ride.front #ride-pen" }, { hidden: "#ride-in" }, { count: '#ride-seat:text-is("From behind")', is: 1 }, { count: 'img.leaflet-tile[src*="/radar/tile/sat/"]', min: 1 }],
+  },
+  {
     name: "The whole flight is fitted into the map that is left clear",
     where: "Radar, a plane's card, Whole flight",
     steps: [...find("EI-AAA"), { waitFor: ".rd-way" }, { click: '.rd-do button:text-is("Whole flight")' }, { wait: 1200 }],
@@ -176,6 +182,18 @@ module.exports = [
     where: "Radar, More, See the whole world",
     steps: [...start, { click: "#b-more" }, { click: "#b-world" }, { waitFor: '#n-planes:text-matches("^[1-9][0-9]$")' }],
     proof: [{ hidden: "#more" }, { count: '#n-planes:text-matches("^[1-9][0-9]$")', is: 1 }, { visible: "#map canvas.rd-gloom" }],
+  },
+  {
+    name: "An emergency anywhere in the world is at the top of Who's out",
+    where: "Radar, Who's out",
+    steps: [...start, { click: "#b-out" }, { waitFor: ".rd-sos" }],
+    proof: [{ visible: '.rd-sos:has-text("Emergency")' }, { visible: '#out-in .ui-row:has-text("RCH451")' }],
+  },
+  {
+    name: "The phone can be told when something rare flies over",
+    where: "Radar, More, Tell me when it flies over",
+    steps: [...start, { click: "#b-more" }, { waitFor: "#overhead" }, { click: '#over-in button[aria-pressed="false"]' }, { waitFor: '#over-in button[aria-pressed="true"]' }],
+    proof: [{ count: '#over-in button[aria-pressed="true"]', min: 1 }, { text: "Your phone is told when one comes within 15 miles" }],
   },
   {
     name: "Rain can be laid over the map",

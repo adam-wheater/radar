@@ -251,6 +251,27 @@ def unwatch(id_: str, request: Request):
     return radar.watches()
 
 
+class Overhead(BaseModel):
+    kinds: list[str] = Field(max_length=8)
+    lat: float
+    lon: float
+
+
+@app.get("/radar/overhead")
+def overhead(request: Request):
+    admin(request)
+    return JSONResponse(radar.overhead(), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/radar/overhead")
+def set_overhead(o: Overhead, request: Request):
+    admin(request)
+    try:
+        return radar.set_overhead(o.kinds, o.lat, o.lon)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 class Mine(BaseModel):
     number: str = Field(max_length=12)
     date: str = Field(max_length=10)
@@ -285,7 +306,7 @@ def unfly(id_: str, request: Request):
 def due():
     """What has happened to what is being watched: [[title, words]]. Ask once a minute and pass them to a phone; each is said once."""
     radar.race_watch()
-    return [[str(t)[:120], str(m)[:500]] for t, m in radar.check_watches() + radar.check_flights()]
+    return [[str(t)[:120], str(m)[:500]] for t, m in radar.check_watches() + radar.check_flights() + radar.check_overhead()]
 
 
 @app.get("/radar/_health")

@@ -77,9 +77,9 @@ def place(a):
 # ── Planes ───────────────────────────────────────────────────────────
 FEEDS = {
     "adsb.fi": {"near": "https://opendata.adsb.fi/api/v3/lat/{0}/lon/{1}/dist/{2}", "callsign": "https://opendata.adsb.fi/api/v2/callsign/{0}",
-                "reg": "https://opendata.adsb.fi/api/v2/registration/{0}", "hex": "https://opendata.adsb.fi/api/v2/hex/{0}", "mil": "https://opendata.adsb.fi/api/v2/mil"},
+                "reg": "https://opendata.adsb.fi/api/v2/registration/{0}", "hex": "https://opendata.adsb.fi/api/v2/hex/{0}", "mil": "https://opendata.adsb.fi/api/v2/mil", "squawk": "https://opendata.adsb.fi/api/v2/sqk/{0}"},
     "adsb.lol": {"near": "https://api.adsb.lol/v2/lat/{0}/lon/{1}/dist/{2}", "callsign": "https://api.adsb.lol/v2/callsign/{0}",
-                 "reg": "https://api.adsb.lol/v2/reg/{0}", "hex": "https://api.adsb.lol/v2/hex/{0}", "mil": "https://api.adsb.lol/v2/mil"},
+                 "reg": "https://api.adsb.lol/v2/reg/{0}", "hex": "https://api.adsb.lol/v2/hex/{0}", "mil": "https://api.adsb.lol/v2/mil", "squawk": "https://api.adsb.lol/v2/sqk/{0}"},
 }
 REACH = (25, 50, 100, 175, 250)   # how far out we ask, in nautical miles; 250 is the feeds' limit
 FRESH = 4                         # seconds one answer serves everybody looking at the same place
@@ -1192,6 +1192,17 @@ def world():
     return [[k, v] for k, v in out.items() if v]
 
 
+def trouble():
+    """Every aircraft in the air anywhere that is sending 7700, the code for an emergency: [[row, who, where]]. Asked once a minute at most."""
+    hit = _near.get("sos")
+    if not hit or time.time() - hit["at"] > 60:
+        try:
+            hit = _near["sos"] = {"at": time.time(), "planes": [r for r in map(row, _ask("squawk", 7700)[0]) if r and not r[12] & 8]}
+        except OSError:
+            return []
+    return [[p, job(p[0], p[1], p[12] & 1)[1], abroad(p[4:6])] for p in hit["planes"][:10]]
+
+
 def out_near(at):
     """The same as `out_now`, for 250 miles round wherever the map is."""
     air = [p for p in planes(*at, 250)["planes"] if (p[14] or p[12] & 1) and not p[12] & 8]
@@ -1199,7 +1210,7 @@ def out_near(at):
         sea = [b for b in boats(at[0] - 4, at[1] - 4, at[0] + 4, at[1] + 4, most=9999)["ships"] if b[11]]
     except OSError:
         sea = []
-    return {"planes": [[p, job(p[0], p[1], p[12] & 1)[1], where(p[4:6])] for p in sorted(air, key=lambda p: p[1])], "ships": sea}
+    return {"planes": [[p, job(p[0], p[1], p[12] & 1)[1], where(p[4:6])] for p in sorted(air, key=lambda p: p[1])], "ships": sea, "trouble": trouble()}
 
 
 def out_now():
@@ -1519,6 +1530,55 @@ def check_watches(now=None):
         with _watch_lock:
             left = {w["id"]: w for w in mine}
             _save_watches([left.get(w["id"], w) for w in watches() if not left.get(w["id"], w).get("done")])
+    return told
+
+
+# ── Something rare overhead: one place, and what to say so about when it comes near ──
+OVER = DATA + "overhead.json"
+OVER_MILES, OVER_REST, OVER_DAY = 15, 6 * 3600, 12   # how near, how long before the same aircraft is worth saying again, and how many in a day
+GIANTS = {"A388": "Airbus A380", "A124": "Antonov An-124", "A225": "Antonov An-225", "B741": "Boeing 747", "B742": "Boeing 747", "B743": "Boeing 747", "B744": "Boeing 747", "B748": "Boeing 747-8", "BLCF": "Boeing Dreamlifter",
+          "A3ST": "Airbus Beluga", "A337": "Airbus BelugaXL", "C5M": "Lockheed Galaxy", "SLCH": "Stratolaunch Roc"}
+OVER_KINDS = {"military": lambda p: p[14] == "military" or p[12] & 1, "police": lambda p: p[14] == "police", "rescue": lambda p: p[14] in ("ambulance", "rescue", "fire"),
+              "giants": lambda p: p[3] in GIANTS, "trouble": lambda p: p[12] & 4}
+
+
+def overhead():
+    o = watches(OVER) or {}
+    return {"kinds": o.get("kinds", []), "at": o.get("at"), "place": o.get("place", ""), "miles": OVER_MILES}
+
+
+def set_overhead(kinds, lat, lon):
+    kinds = [k for k in OVER_KINDS if k in kinds]
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("That is not a place.")
+    with _watch_lock:
+        _save_watches({**(watches(OVER) or {}), "kinds": kinds, "at": [lat, lon], "place": where((lat, lon)).replace("Over ", "", 1)}, OVER)
+    return overhead()
+
+
+def check_overhead(now=None):
+    """Once a minute, and only when something is asked for: [(title, message)] for what has come near."""
+    now, o = now or time.time(), watches(OVER) or {}
+    if not o.get("kinds") or not o.get("at"):
+        return []
+    try:
+        near = planes(*o["at"], 25, fresh=30)["planes"]
+    except OSError:
+        return []
+    said, told = {h: t for h, t in o.get("said", {}).items() if now - t < 86400}, []
+    for p in near:
+        far = nm(o["at"], p[4:6]) * 1.15078
+        kind_ = next((k for k in ("trouble", *o["kinds"]) if k in o["kinds"] and OVER_KINDS[k](p)), None)
+        if not kind_ or far > OVER_MILES or p[12] & 8:
+            continue
+        if now - said.get(p[0], -OVER_REST) >= OVER_REST and (p[0] in said or len(said) < OVER_DAY):
+            who = GIANTS.get(p[3]) or job(p[0], p[1], p[12] & 1)[1] or {"military": "Military", "trouble": "An emergency"}.get(kind_, "Aircraft")
+            told.append(((("Emergency: " if kind_ == "trouble" else "") + who + (" helicopter" if p[12] & 2 and "elicopter" not in who else ""))[:80] + " near you",
+                         ", ".join(x for x in (p[1] or p[2], p[3], f"{p[6]:,} ft" if p[6] else "", f"{round(far)} miles away" if far >= 1 else "right overhead", where(p[4:6])[:1].lower() + where(p[4:6])[1:]) if x) + "."))
+            said[p[0]] = round(now)
+    if told or len(said) != len(o.get("said", {})):
+        with _watch_lock:
+            _save_watches({**(watches(OVER) or {}), "said": said}, OVER)
     return told
 
 

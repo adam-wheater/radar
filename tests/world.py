@@ -56,6 +56,8 @@ def get(url, timeout=8, most=0, data=None):
         if "/dist/" in path:
             lat, lon = (float(path.split(f"/{k}/")[1].split("/")[0]) for k in ("lat", "lon"))
             return J({"ac": [ac(p) for p in PLANES + FAR if abs(p[4] - lat) < 3 and abs(p[5] - lon) < 5]})
+        if "/sqk/" in path:
+            return J({"ac": [{**ac(FAR[0]), "squawk": end}]})
         col = 2 if "/reg" in path else 1 if "/callsign/" in path else 0
         return J({"ac": [ac(p) for p in PLANES + FAR if (p[11] if path.endswith("/mil") else p[col].upper() == end.upper())]})
     if host == "ais.openwaters.io":

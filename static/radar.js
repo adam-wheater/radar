@@ -595,6 +595,7 @@
     var host = $('out-in'), d = outs[outTab]; host.textContent = ''; document.querySelectorAll('#out-tabs button').forEach(function (b) { b.setAttribute('aria-selected', String(b.textContent === outTab)); });
     if (outTab === 'Here') best1(host);   // these are on the page already, so they wait for nobody
     if (!d) { host.appendChild(h('p', 'ui-empty', 'Asking round')); return; }
+    if (d.trouble && d.trouble.length) { host.appendChild(h('h3', 'rd-sos', 'Emergency, anywhere in the world')); var sos = h('div', 'ui-list'); d.trouble.forEach(function (r) { sos.appendChild(line2(r, 'plane', r[0][1] || r[0][2] || r[0][0].toUpperCase(), function () { $('out').close(); go('plane', r[0]); })); }); host.appendChild(sos); }
     var part = function (title, rows, what, name) {
       if (!rows.length) return; var id = outTab + title; host.appendChild(h('h3', '', title + ', ' + rows.length));
       pages(host, rows, outPage[id], function (n) { outPage[id] = n; drawOut(); }, function (r) { return line2(r, what, name(r[0]), function () { $('out').close(); go(what, r[0]); }); }); };
@@ -767,14 +768,15 @@
     var m = ride.per, e = (((ll[1] - ride.ll[1] + 540) % 360 + 360) % 360 - 180) * 111320 * Math.cos(ride.ll[0] * RAD) / m, n = (ll[0] - ride.ll[0]) * 110574 / m, a = ride.look * RAD; return [e * Math.cos(a) - n * Math.sin(a), e * Math.sin(a) + n * Math.cos(a)];
   }
   function ground(el, coarse) {   // one of the two maps, moved along under it
-    var m = L.map(el, { zoomControl: false, attributionControl: false, dragging: false, keyboard: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, fadeAnimation: false, zoomAnimation: false, trackResize: false }), scale = (coarse ? 2 : 1) * SMALL, mid = null, at2 = null;
+    var m = L.map(el, { zoomControl: false, attributionControl: false, dragging: false, keyboard: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, fadeAnimation: false, zoomAnimation: false, trackResize: false, zoomSnap: 0 }), scale = (coarse ? 2 : 1) * SMALL, mid = null, at2 = null;
     L.tileLayer('/radar/tile/sat/{z}/{x}/{y}', { maxZoom: 18, minNativeZoom: 3, maxNativeZoom: 17, updateWhenIdle: false, keepBuffer: 1 }).addTo(m);
     return { gone: function () { m.remove(); }, go: function (ll, z, look) { var on = coarse ? 1650 : 0, x = Math.sin(look * RAD) * on, y = -Math.cos(look * RAD) * on, q = m.project(ll, z).add([x, y]); if (coarse) { z--; q = q.divideBy(2); } if (at2 !== z || !mid || Math.hypot(q.x - mid.x, q.y - mid.y) > 90) { m.setView(m.unproject(q, z), z, { animate: false }); at2 = z; mid = m.project(m.getCenter(), z); } el.style.transform = 'translate3d(' + (x * SMALL).toFixed(2) + 'px,' + (y * SMALL).toFixed(2) + 'px,0) scale(' + scale + ') translate3d(' + (mid.x - q.x).toFixed(2) + 'px,' + (mid.y - q.y).toFixed(2) + 'px,0)'; } };
   }
   function rideOn() {
     if (!chosen || !chosen.plane) return; if (!follow) track(true); rideBox.hidden = false; document.body.classList.add('riding');
-    ride = { near: ground($('ride-near')), far: ground($('ride-far'), true), orbit: 0, tilt: 67, zoom: 0, roll: 0, pitch: 0, high: null, ft: null, look: null, then: 0, told: 0, began: performance.now() }; rideBox.classList.remove('plain'); rideSay(); $('ride-pen').focus({ preventScroll: true }); requestAnimationFrame(rideStep);
+    ride = { near: ground($('ride-near')), far: ground($('ride-far'), true), orbit: 0, tilt: 67, zoom: 0, front: false, roll: 0, pitch: 0, high: null, ft: null, look: null, then: 0, told: 0, began: performance.now() }; rideBox.classList.remove('plain'); seat(false); rideSay(); $('ride-pen').focus({ preventScroll: true }); requestAnimationFrame(rideStep);
   }
+  function seat(front) { if (!ride) return; ride.front = front; ride.orbit = 0; ride.tilt = 67; rideBox.classList.toggle('front', front); $('ride-seat').textContent = front ? 'From behind' : 'From the cockpit'; $('ride-pen').setAttribute('aria-label', front ? 'The view from the cockpit. The arrow keys look left and right.' : 'The plane from behind. The arrow keys go round it.'); }
   function rideOff() { if (!ride) return; ride.near.gone(); ride.far.gone(); ['ride-near', 'ride-far'].forEach(function (id) { var e = $(id), n = e.cloneNode(false); n.className = ''; n.removeAttribute('style'); e.replaceWith(n); }); ride = null; rideBox.hidden = true; document.body.classList.remove('riding'); map.invalidateSize(); easing = 0; draw(); }
   function rideSay() {   // the words and figures over it
     if (!ride || !chosen || !chosen.plane) return; var p = chosen.plane, w = more && more.flight, c = chosen.cockpit || {}, name = w && /^[A-Z0-9]{2}\d{1,4}$/.test(w.number || '') ? w.number : p[1] || p[2] || 'Unknown plane', host = $('ride-name'), old = (Date.now() - at) / 1000 + p[13];
@@ -786,34 +788,39 @@
     if (!ride) return; requestAnimationFrame(rideStep); if (document.hidden) return; if (!chosen || !chosen.plane) { rideOff(); return; }
     var p = chosen.plane, r = ride, w = rideBox.clientWidth, tallR = rideBox.clientHeight, dt = Math.min(0.1, (t - r.then) / 1000 || 0.016), ease = 1 - Math.exp(-dt * 1.6), down1 = p[12] & 8, to2 = nose(p) || 0; r.then = t;
     r.ll = dead(p); r.look = to2 + r.orbit; var banked = chosen.cockpit && chosen.cockpit.roll || 0, climb = p[9] && p[7] > 40 ? Math.atan(p[9] / (p[7] * 101.3)) / RAD : 0; r.roll += (banked - r.roll) * ease; r.pitch += (Math.max(-14, Math.min(14, climb * 1.6)) - r.pitch) * ease; var ft3 = down1 ? 0 : p[6] || 0; r.ft = r.ft == null ? ft3 : r.ft + (ft3 - r.ft) * ease;
-    var z = Math.max(9, Math.min(17, (r.ft < 1500 ? 15 : r.ft < 6000 ? 14 : r.ft < 18000 ? 13 : 12) + r.zoom)); r.per = 40075016 * Math.cos(r.ll[0] * RAD) / Math.pow(2, z + 8); r.up = down1 ? 9 : 26 + 125 * Math.min(1, r.ft / 38000);
-    r.cx = w / 2; r.cy = tallR * (w < tallR ? 0.63 : 0.7); r.sin = Math.sin(r.tilt * RAD); r.cos = Math.cos(r.tilt * RAD);
-    var fl = $('ride-floor'), sc3 = $('ride-scene'); sc3.style.perspectiveOrigin = r.cx + 'px ' + r.cy + 'px'; fl.style.left = r.cx + 'px'; fl.style.top = r.cy + 'px'; fl.style.transform = 'rotateX(' + r.tilt.toFixed(2) + 'deg) scale(' + 1 / SMALL + ')'; $('ride-turn').style.transform = 'rotate(' + (-r.look).toFixed(3) + 'deg)';
+    var z = Math.max(9, Math.min(17, (r.ft < 1500 ? 15 : r.ft < 6000 ? 14 : r.ft < 18000 ? 13 : 12) + r.zoom)); r.per = 40075016 * Math.cos(r.ll[0] * RAD) / Math.pow(2, z + 8); r.up = down1 ? 9 : 26 + 125 * Math.min(1, r.ft / 38000); var tilt = r.tilt; r.cx = w / 2; r.cy = tallR * (w < tallR ? 0.63 : 0.7);
+    if (r.front) {   // from its own window, and true to size: the eye is as high over the ground as the plane is, and the middle of the picture is the ground some way ahead
+      var high = Math.max(r.ft * 0.3048, 60), round1 = 40075016 * Math.cos(r.ll[0] * RAD) / 256; z = Math.max(8, Math.min(17, Math.round(Math.log2(round1 * DEEP * 0.17 / high) * 20) / 20)); r.per = round1 / Math.pow(2, z); tilt = Math.acos(Math.max(0.07, Math.min(0.5, high / r.per / DEEP))) / RAD;
+      var on = DEEP * Math.sin(tilt * RAD) * r.per / 111320; r.ll = [Math.max(-85, Math.min(85, r.ll[0] + on * Math.cos(r.look * RAD))), r.ll[1] + on * Math.sin(r.look * RAD) / Math.max(0.05, Math.cos(r.ll[0] * RAD))]; r.cy = tallR * 0.5 + r.pitch * 5;
+    }
+    r.sin = Math.sin(tilt * RAD); r.cos = Math.cos(tilt * RAD); r.lean = r.front ? -r.roll * Math.cos(r.orbit * RAD) : 0;
+    // Everything is four times as big and four times as far off, which looks exactly the same: Safari drops what comes too near the eye
+    var fl = $('ride-floor'), sc3 = $('ride-scene'); sc3.style.perspectiveOrigin = r.cx + 'px ' + r.cy + 'px'; fl.style.left = r.cx + 'px'; fl.style.top = r.cy + 'px'; fl.style.transform = 'translateZ(-' + DEEP * 3 + 'px) scale3d(4,4,4) rotateZ(' + r.lean.toFixed(2) + 'deg) rotateX(' + tilt.toFixed(2) + 'deg) scale(' + 1 / SMALL + ')'; $('ride-turn').style.transform = 'rotate(' + (-r.look).toFixed(3) + 'deg)';
     r.slow = (r.slow || 0.02) * 0.98 + dt * 0.02; if (r.slow > 0.045 && t - r.began > 4000) rideBox.classList.add('plain');   // a phone that cannot keep up gets it simpler: no soft edge, fewer dots
     r.near.go(r.ll, z, r.look); r.far.go(r.ll, z, r.look); ridePaint(p, w, tallR);
     if (t - r.told > 1000) { r.told = t; rideSay(); glide(); }
   }
   function ridePaint(p, w, tallR) {
-    var r = ride, d = rideBox.classList.contains('plain') ? 1 : Math.min(2, window.devicePixelRatio || 1), pen3 = $('ride-pen'); if (pen3.width !== Math.round(w * d) || pen3.height !== Math.round(tallR * d)) { pen3.width = Math.round(w * d); pen3.height = Math.round(tallR * d); } rp.setTransform(d, 0, 0, d, 0, 0); rp.clearRect(0, 0, w, tallR);
+    var r = ride, d = rideBox.classList.contains('plain') ? 1 : Math.min(2, window.devicePixelRatio || 1), pen3 = $('ride-pen'); if (pen3.width !== Math.round(w * d) || pen3.height !== Math.round(tallR * d)) { pen3.width = Math.round(w * d); pen3.height = Math.round(tallR * d); } rp.setTransform(d, 0, 0, d, 0, 0); rp.clearRect(0, 0, w, tallR); if (r.lean) { rp.translate(r.cx, r.cy); rp.rotate(r.lean * RAD); rp.translate(-r.cx, -r.cy); }
     var now = skyNow(r.ll), level = r.cy - DEEP * r.cos / r.sin, dark = now.dark, hue = function (s, a) { return s.replace('rgb', 'rgba').replace(')', ',' + a + ')'); };
     if (rideBox.dataset.sky !== now.hues[2]) { rideBox.dataset.sky = now.hues[2]; rideBox.style.background = 'linear-gradient(' + now.hues[2] + ' 45%, #38402f 65%)'; }   // past the edge of the ground there is only haze
-    if (now.sun.el < 4) { rp.fillStyle = 'rgba(3,7,24,' + (0.5 * Math.max(0, Math.min(1, (4 - now.sun.el) / 14))).toFixed(3) + ')'; rp.fillRect(0, level, w, tallR); }   // evening and night fall on the ground too
-    var sky3 = rp.createLinearGradient(0, level - Math.max(260, level), 0, level); sky3.addColorStop(0, now.hues[0]); sky3.addColorStop(0.62, now.hues[1]); sky3.addColorStop(1, now.hues[2]); rp.fillStyle = sky3; rp.fillRect(0, 0, w, Math.max(0, level + 1));
-    rp.save(); rp.beginPath(); rp.rect(0, 0, w, Math.max(0, level)); rp.clip(); rp.textAlign = 'center'; rp.textBaseline = 'middle'; var was = sc; sc = rp; paintStars(now, function (az, el) { var a = (az - r.look) * RAD, e = el * RAD, y = Math.cos(a) * Math.cos(e), z = Math.sin(e), deep = y * r.sin - z * r.cos; return deep < 0.12 ? null : { x: r.cx + Math.sin(a) * Math.cos(e) / deep * DEEP, y: r.cy - (y * r.cos + z * r.sin) / deep * DEEP }; }); sc = was; rp.restore();
-    var haze = rp.createLinearGradient(0, level, 0, level + 230); haze.addColorStop(0, hue(now.hues[2], 1)); haze.addColorStop(0.36, hue(now.hues[2], 0.96)); haze.addColorStop(0.6, hue(now.hues[2], 0.42)); haze.addColorStop(1, hue(now.hues[2], 0)); rp.fillStyle = haze; rp.fillRect(0, level, w, 230);
+    if (now.sun.el < 4) { rp.fillStyle = 'rgba(3,7,24,' + (0.5 * Math.max(0, Math.min(1, (4 - now.sun.el) / 14))).toFixed(3) + ')'; rp.fillRect(-w, level, w * 3, tallR * 2); }   // evening and night fall on the ground too
+    var sky3 = rp.createLinearGradient(0, level - Math.max(260, level), 0, level); sky3.addColorStop(0, now.hues[0]); sky3.addColorStop(0.62, now.hues[1]); sky3.addColorStop(1, now.hues[2]); rp.fillStyle = sky3; rp.fillRect(-w, -tallR, w * 3, Math.max(0, tallR + level + 1));
+    rp.save(); rp.beginPath(); rp.rect(-w, -tallR, w * 3, Math.max(0, tallR + level)); rp.clip(); rp.textAlign = 'center'; rp.textBaseline = 'middle'; var was = sc; sc = rp; paintStars(now, function (az, el) { var a = (az - r.look) * RAD, e = el * RAD, y = Math.cos(a) * Math.cos(e), z = Math.sin(e), deep = y * r.sin - z * r.cos; return deep < 0.12 ? null : { x: r.cx + Math.sin(a) * Math.cos(e) / deep * DEEP, y: r.cy - (y * r.cos + z * r.sin) / deep * DEEP }; }); sc = was; rp.restore();
+    var haze = rp.createLinearGradient(0, level, 0, level + 230); haze.addColorStop(0, hue(now.hues[2], 1)); haze.addColorStop(0.36, hue(now.hues[2], 0.96)); haze.addColorStop(0.6, hue(now.hues[2], 0.42)); haze.addColorStop(1, hue(now.hues[2], 0)); rp.fillStyle = haze; rp.fillRect(-w, level, w * 3, 230);
     // Where it has been, at the height it was, falling to the ground where the ground is
-    var lift = function (ft) { return ft == null ? r.up : 26 + 125 * Math.min(1.2, Math.max(0, ft) / 38000); }, pts = line && !line.sea ? line.path.slice(-160).filter(function (q) { return Math.abs(q[0] - r.ll[0]) < 4; }) : []; rp.lineCap = 'round'; rp.lineJoin = 'round';
-    var ribbon = pts.map(function (q) { var g = lie(q); return { q: Math.hypot(g[0], g[1]) < FAR4 ? onto(g[0], g[1], lift(q[2])) : null, ft: q[2] }; }).concat([{ q: onto(0, 0, r.up), ft: p[6] }]);
+    var lift = function (ft) { return r.front ? (ft || 0) * 0.3048 / r.per : ft == null ? r.up : 26 + 125 * Math.min(1.2, Math.max(0, ft) / 38000); }, pts = line && !line.sea && !r.front ? line.path.slice(-160).filter(function (q) { return Math.abs(q[0] - r.ll[0]) < 4; }) : []; rp.lineCap = 'round'; rp.lineJoin = 'round';
+    var ribbon = pts.map(function (q) { var g = lie(q); return { q: Math.hypot(g[0], g[1]) < FAR4 ? onto(g[0], g[1], lift(q[2])) : null, ft: q[2] }; }).concat(r.front ? [] : [{ q: onto(0, 0, r.up), ft: p[6] }]);
     for (var i = 0; i < ribbon.length - 1; i++) { var a = ribbon[i].q, b = ribbon[i + 1].q; if (!a || !b) continue; [[9, 0.2], [2.6, 0.95]].forEach(function (x) { rp.globalAlpha = x[1] * Math.min(1, b[2] * 1.4); rp.lineWidth = Math.max(0.8, x[0] * b[2]); rp.strokeStyle = band(ribbon[i + 1].ft); rp.beginPath(); rp.moveTo(a[0], a[1]); rp.lineTo(b[0], b[1]); rp.stroke(); }); } rp.globalAlpha = 1;
     var tags = []; fields.forEach(function (f) { var g = lie([f[3], f[4]]), q = Math.hypot(g[0], g[1]) < FAR4 && onto(g[0], g[1], 0); if (q && q[1] > level + 24) tags.push({ q: q, f: f }); });
     seen('ships').forEach(function (o) { var g = lie([o[3], o[4]]), q = Math.hypot(g[0], g[1]) < NEAR * 1.6 && onto(g[0], g[1], 0); if (q) tags.push({ q: q, s: o, g: g }); });
     seen('planes').forEach(function (o) { if (o[0] === p[0] || o[12] & 8) return; var g = lie(dead(o)), q = Math.hypot(g[0], g[1]) < FAR4 && onto(g[0], g[1], lift(o[6])); if (q) tags.push({ q: q, p: o, foot: onto(g[0], g[1], 0), g: g }); });
-    tags.sort(function (x, y) { return y.q[3] - x.q[3]; }); var self = false, took = [[r.cx - 100, r.cy - r.up * r.sin - 50, r.cx + 100, r.cy + 20]];
+    tags.sort(function (x, y) { return y.q[3] - x.q[3]; }); var self = r.front, took = r.front ? [] : [[r.cx - 100, r.cy - r.up * r.sin - 50, r.cx + 100, r.cy + 20]];
     tags.forEach(function (o) { if (!self && o.q[3] < -r.up * r.cos) { self = true; body(p, now); } rideOther(o, took); }); if (!self) body(p, now);
   }
   function rideOther(o, took) {   // another plane, at its own height with a thread to the ground, or the sign of an airport
     var q = o.q; if (q[0] < -40 || q[0] > rideBox.clientWidth + 40) return; if (o.f) { var c0 = ctx; ctx = rp; label({ x: q[0], y: q[1] }, o.f[1] || o.f[0], false); ctx = c0; return; }
-    if (o.s) { var bow = o.s[5] > 0.5 ? ((o.s[6] || 0) - ride.look) * RAD : 0, tip1 = onto(o.g[0] + Math.sin(bow) * 40, o.g[1] + Math.cos(bow) * 40, 0); rp.save(); rp.translate(q[0], q[1]); rp.scale(q[2] * 0.95, q[2] * 0.5); if (tip1) rp.rotate(Math.atan2(tip1[0] - q[0], (q[1] - tip1[1]) * 1.9)); rp.lineWidth = 2; rp.strokeStyle = 'rgba(8,14,26,.8)'; rp.stroke(craft(o.s)); rp.fillStyle = crew[o.s[0]] ? crew[o.s[0]].hue : ROLE[o.s[11]] ? ROLE[o.s[11]][0] : '#3fe0c5'; rp.fill(craft(o.s)); rp.restore(); return; }   // a boat, flat on the water
+    if (o.s) { var bow = o.s[5] > 0.5 ? ((o.s[6] || 0) - ride.look) * RAD : 0, tip1 = onto(o.g[0] + Math.sin(bow) * 40, o.g[1] + Math.cos(bow) * 40, 0); rp.save(); rp.translate(q[0], q[1]); var kb = ride.front ? 0.45 * Math.min(1, q[2]) : q[2]; rp.scale(kb * 0.95, kb * 0.5); if (tip1) rp.rotate(Math.atan2(tip1[0] - q[0], (q[1] - tip1[1]) * 1.9)); rp.lineWidth = 2; rp.strokeStyle = 'rgba(8,14,26,.8)'; rp.stroke(craft(o.s)); rp.fillStyle = crew[o.s[0]] ? crew[o.s[0]].hue : ROLE[o.s[11]] ? ROLE[o.s[11]][0] : '#3fe0c5'; rp.fill(craft(o.s)); rp.restore(); return; }   // a boat, flat on the water
     var k = Math.max(0.5, Math.min(1.7, q[2] * 1.5)), ahead = nose(o.p) == null ? 0 : (nose(o.p) - ride.look) * RAD, tip = onto(o.g[0] + Math.sin(ahead) * 40, o.g[1] + Math.cos(ahead) * 40, 0), c = ROLE[o.p[14]] ? ROLE[o.p[14]][0] : tint(o.p); if (o.foot) { rp.strokeStyle = 'rgba(255,255,255,.3)'; rp.lineWidth = 1; rp.beginPath(); rp.moveTo(q[0], q[1]); rp.lineTo(o.foot[0], o.foot[1]); rp.stroke(); }
     rp.save(); rp.translate(q[0], q[1]); if (tip && o.foot) { rp.scale(1, 0.62); rp.rotate(Math.atan2(tip[0] - o.foot[0], (o.foot[1] - tip[1]) / 0.62)); } rp.scale(k, k); rp.lineWidth = 2; rp.strokeStyle = 'rgba(8,14,26,.85)'; rp.stroke(shape(o.p)); rp.fillStyle = c; rp.fill(shape(o.p)); rp.restore();
     var name = o.p[1] || o.p[2]; rp.font = '700 13px "Barlow Condensed", system-ui, sans-serif'; var wide = rp.measureText(name).width, b = [q[0] - wide / 2 - 4, q[1] - 31, q[0] + wide / 2 + 4, q[1] - 14]; if (!name || q[2] < 0.24 || took.some(function (x) { return b[0] < x[2] && b[2] > x[0] && b[1] < x[3] && b[3] > x[1]; })) return; took.push(b); rp.textAlign = 'center'; rp.textBaseline = 'middle'; rp.lineWidth = 3; rp.strokeStyle = 'rgba(6,9,16,.8)'; rp.strokeText(name, q[0], q[1] - 22); rp.fillStyle = '#fff'; rp.fillText(name, q[0], q[1] - 22);
@@ -832,14 +839,14 @@
     // Its lights: red on the left, green on the right, and the white flash
     var flash = !ui.still() && !calm.matches && performance.now() % 1300 < 70; [[-1, '255,70,60'], [1, '70,255,140']].forEach(function (s) { var v = turn3([f.tips[0] * s[0], f.tips[1], f.tips[2]]), q = onto(v[0], v[1], v[2] + r.up); if (!q) return; var g = rp.createRadialGradient(q[0], q[1], 0, q[0], q[1], flash ? 26 : 11), a = 0.35 + 0.65 * now.dark; g.addColorStop(0, flash ? 'rgba(255,255,255,.95)' : 'rgba(' + s[1] + ',' + a + ')'); g.addColorStop(1, flash ? 'rgba(255,255,255,0)' : 'rgba(' + s[1] + ',0)'); rp.fillStyle = g; rp.fillRect(q[0] - 26, q[1] - 26, 52, 52); });
   }
-  $('ride-shut').addEventListener('click', rideOff);
+  $('ride-shut').addEventListener('click', rideOff); $('ride-seat').addEventListener('click', function () { if (ride) seat(!ride.front); });
   [['ride-in', 1], ['ride-out', -1]].forEach(function (x) { $(x[0]).addEventListener('click', function () { if (ride) ride.zoom = Math.max(-3, Math.min(3, ride.zoom + x[1])); }); });
   // Dragging goes round it, and up and over it. Letting go leaves it there; two taps go back behind.
   var tow = null, rideGrab = $('ride-pen'); rideGrab.addEventListener('pointerdown', function (e) { tow = { x: e.clientX, y: e.clientY }; rideGrab.setPointerCapture(e.pointerId); });
   function lean(dx, dy) { if (!ride) return; ride.orbit = ((ride.orbit + dx + 540) % 360 + 360) % 360 - 180; ride.tilt = Math.max(25, Math.min(77, ride.tilt - dy)); }
   rideGrab.addEventListener('pointermove', function (e) { if (!tow) return; lean((e.clientX - tow.x) * 0.35, (e.clientY - tow.y) * 0.2); tow.x = e.clientX; tow.y = e.clientY; }); ['pointerup', 'pointercancel'].forEach(function (n) { rideGrab.addEventListener(n, function () { tow = null; }); });
   rideGrab.addEventListener('dblclick', function () { if (ride) { ride.orbit = 0; ride.tilt = 67; } });
-  document.addEventListener('keydown', function (e) { if (!ride) return; var k = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (e.key === 'Escape') rideOff(); else if (k && e.target === rideGrab) { e.preventDefault(); lean(k[0], k[1]); } });
+  document.addEventListener('keydown', function (e) { if (!ride) return; var k = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (e.key === 'Escape') rideOff(); else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey) seat(!ride.front); else if (k && e.target === rideGrab) { e.preventDefault(); lean(k[0], k[1]); } });
 
   // ---------- hearing the tower: YouTube's own player, loaded only when one is picked ----------
   var towers = null;
@@ -865,6 +872,16 @@
 
   // ---------- what my phone will be told ----------
   function list2() { if (!ADMIN) return; $('watching').hidden = !watched.length; $('b-more').textContent = watched.length ? 'More, ' + watched.length + ' on watch' : 'More'; var host = $('watch-list'); host.textContent = ''; var l = h('div', 'ui-list'); watched.slice(0, 10).forEach(function (w) { l.appendChild(add(h('div', 'ui-row two'), add(h('span', 'what', w.name), h('small', '', w.what === 'plane' ? 'When it lands' : 'When it stops or leaves')), add(h('span', 'end'), button('Stop', function () { send('/radar/watches/' + w.id, { method: 'DELETE' }).then(function (ws) { watched = ws; list2(); whole(); }); })))); }); host.appendChild(l); }
+
+  // ---------- something rare overhead ----------
+  var overhead = null, OVERS = [['military', 'Military'], ['police', 'Police'], ['rescue', 'Ambulance and rescue'], ['giants', 'Giants: A380, 747, Antonov'], ['trouble', 'Emergencies']];
+  function drawOver() {
+    if (!ADMIN || !overhead) return; $('overhead').hidden = false; var host = $('over-in'); host.textContent = ''; var kinds = overhead.kinds || [], c = map.getCenter().wrap(), chips = h('div', 'rd-chips'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'What to tell me about');
+    OVERS.forEach(function (k) { var on = kinds.indexOf(k[0]) >= 0, b = button(k[1], function () { saveOver(on ? kinds.filter(function (x) { return x !== k[0]; }) : kinds.concat(k[0]), overhead.at || me || [c.lat, c.lng]); }, 'rd-chip'); b.setAttribute('aria-pressed', String(on)); chips.appendChild(b); });
+    add(host, h('p', 'ui-dim', kinds.length ? 'Your phone is told when one comes within ' + overhead.miles + ' miles of ' + (overhead.place || 'the place you picked') + '.' : 'Pick what you want to hear about, and your phone is told when one comes near.'), chips);
+    if (kinds.length) host.appendChild(button(me ? 'Move it to where I am' : 'Move it to the middle of the map', function () { saveOver(kinds, me || [c.lat, c.lng]); }, 'btn'));
+  }
+  function saveOver(kinds, where1) { send('/radar/overhead', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kinds: kinds, lat: +where1[0].toFixed(3), lon: +where1[1].toFixed(3) }) }).then(function (o) { overhead = o; drawOver(); }).catch(function (e) { ui.toast(e.message, 'err'); }); }
 
   // ---------- the controls ----------
   ['planes', 'ships'].forEach(function (k) { var b = $('t-' + k); b.setAttribute('aria-pressed', String(show[k]));
@@ -965,5 +982,5 @@
   setInterval(function () { if (document.hidden || !chosen || !chosen.plane) return; if (follow) { saveView(); count(); askFields(); } else uncover(); }, 4000);   // what is new along the way, and one that has flown under the card is brought out
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { askPlanes(); askShips(); } });
   setInterval(askPlanes, 5000); setInterval(askShips, 20000); askPlanes(); askShips(); askFields();
-  getTowers().catch(function () {}); if (ADMIN) get('/radar/watches').then(function (ws) { watched = ws; list2(); }).catch(function () {});
+  getTowers().catch(function () {}); if (ADMIN) get('/radar/overhead').then(function (o) { overhead = o; drawOver(); }).catch(function () {}); if (ADMIN) get('/radar/watches').then(function (ws) { watched = ws; list2(); }).catch(function () {});
 })();

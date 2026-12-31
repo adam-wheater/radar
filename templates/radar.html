@@ -73,7 +73,7 @@
   <canvas id="ride-pen" tabindex="0" role="application" aria-label="The plane from behind. The arrow keys go round it."></canvas>
   <div class="rd-ride-top"><div><h2 id="ride-name"></h2><p id="ride-way"></p></div><button class="rd-x" type="button" id="ride-shut" aria-label="Close"></button></div>
   <div class="rd-ride-zoom"><button class="rd-x" type="button" id="ride-in" aria-label="Closer to the ground">+</button><button class="rd-x" type="button" id="ride-out" aria-label="Further from the ground">&minus;</button></div>
-  <div class="rd-ride-foot"><p id="ride-over"></p><div id="ride-figs"></div><small>Pictures of the ground: Esri. Drag to go round it.</small></div>
+  <div class="rd-ride-foot"><p id="ride-over"></p><div id="ride-figs"></div><div class="rd-ride-end"><small>Ground: Esri. Drag to look round.</small><button class="btn" type="button" id="ride-seat">From the cockpit</button></div></div>
 </section>
 
 {% if admin %}{% call sheet("mine", "My flights") %}
@@ -93,6 +93,10 @@
     <div><span><i class="rd-k0"></i>On the ground</span><span><i class="rd-k4"></i>Boat</span><span><i class="rd-k5"></i>Police</span><span><i class="rd-k6"></i>Air ambulance</span><span><i class="rd-k7"></i>Coastguard and lifeboats</span><span><i class="rd-k8"></i>Military</span></div>
     <button class="btn" type="button" data-ui-motion>Pause motion</button>
   </div>
+    <section class="ui-sec" id="overhead" aria-labelledby="over-h" hidden>
+      <div class="ui-sec-head"><h2 id="over-h">Tell me when it flies over</h2></div>
+      <div id="over-in"></div>
+    </section>
     <section class="ui-sec" id="watching" aria-labelledby="watch-h" hidden>
       <div class="ui-sec-head"><h2 id="watch-h">Will tell your phone</h2></div>
       <div id="watch-list"></div>

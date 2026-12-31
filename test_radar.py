@@ -135,6 +135,20 @@ try: radar.watch("plane", "ffffff", "x", now); raise SystemExit("eleven")
 except ValueError: pass
 assert len(radar.check_watches(now + 3 * 86400)) == 10 and radar.watches() == []
 
+# something rare overhead: said once, only of the kinds asked for, only near, only in the air, and never more than so many in a day
+radar.OVER = tempfile.mkdtemp() + "/o.json"; A = {"hex": "a38001", "flight": "BIG1", "t": "A388", "lat": 51.50, "lon": -0.46, "alt_baro": 9000}; asked_near = []
+radar._ask = lambda what, *x: (asked_near.append(x), (radar_says, "test"))[1]
+def over(t, *ac): global radar_says; radar_says = list(ac); radar._near.clear(); return radar.check_overhead(t)
+assert over(now, A) == [] and not asked_near, "nothing asked for, so nobody is asked"
+assert radar.set_overhead(["giants", "trouble", "nonsense"], 51.47, -0.46)["kinds"] == ["giants", "trouble"]
+told = over(now, A, {**A, "hex": "a32001", "t": "A320"}); assert len(told) == 1 and told[0][0] == "Airbus A380 near you" and "9,000 ft" in told[0][1] and "2 miles away" in told[0][1], told
+assert over(now + 60, A) == [] and len(over(now + 7 * 3600, A)) == 1, "once, until it is another visit"
+assert over(now, {**A, "hex": "a38002", "alt_baro": "ground"}, {**A, "hex": "a38003", "lat": 51.80}) == []
+assert over(now, {**A, "hex": "a32002", "t": "A320", "squawk": "7700"})[0][0].startswith("Emergency: ")
+assert sum(len(over(now + 100 + i, {**A, "hex": f"b{i:05x}"})) for i in range(20)) == 10, "twelve a day, two said already"
+radar.set_overhead([], 51.47, -0.46); n = len(asked_near); assert over(now + 90000, A) == [] and len(asked_near) == n
+radar_says = []; radar._near.clear()
+
 # who is who: the list first, then how British services call themselves, and only from a British address
 d = sqlite3.connect(radar.BOOK); d.executescript("""CREATE TABLE role (hex TEXT, role TEXT, who TEXT); CREATE TABLE copters (type TEXT); INSERT INTO role VALUES ('40499a','police','National Police Air Service'),('ae0001','military','USAF'); INSERT INTO copters VALUES ('EC35');
 CREATE TABLE towns (name TEXT, country TEXT, lat REAL, lon REAL, people INTEGER); INSERT INTO towns VALUES ('Thirsk','United Kingdom',54.233,-1.341,9953),('York','United Kingdom',53.958,-1.080,153717)"""); d.commit(); d.close(); radar._lists["mtime"] = None

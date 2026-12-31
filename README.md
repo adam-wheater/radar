@@ -6,7 +6,9 @@ Live planes and boats on one map, on your own server, in your browser. No accoun
 
 - **Planes**: where each is now, the whole flight with its route, height, speed, what the autopilot is set to, who runs it, when it was built, and a photo.
 - **The whole world**: zoom right out and every plane in the air is there, with the night side of the Earth in shadow.
-- **Ride along**: sit behind a plane over the real ground it is crossing, with its bank and climb, the sky of that place and hour, and the planes round it at their heights.
+- **Ride along**: sit behind a plane over the real ground it is crossing, with its bank and climb, the sky of that place and hour, and the planes round it at their heights. Or look out from the cockpit, true to size, tilting as it banks.
+- **Tell me when it flies over**: military, police, rescue, the giants or an emergency within 15 miles of a place you pick.
+- **Emergencies**: anything in the world sending 7700, at the top of Who's out.
 - **Play it back**: drag along a flight's height, or a voyage's speed, and see where it was at that moment.
 - **Search as you type**, a link that opens on what was picked, and keys on a computer: `/` search, `F` follow, `R` ride along, `Esc` close.
 - **Standouts**: the highest, fastest, slowest, and the hardest climb and descent on the map now.
